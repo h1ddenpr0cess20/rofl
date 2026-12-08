@@ -122,6 +122,7 @@ export function createGame(ctx) {
     if (opts.kind === 'kickoff') { opts.offCall = null; opts.defCall = null; }
     G.opts = opts;
     G.play = createPlay(opts);
+    ballView.reset();
     G.seenEvents = 0; G.tdShown = false;
     G.calls = { off: offCall, def: defCall };
     dressUnits();
@@ -276,7 +277,7 @@ export function createGame(ctx) {
     if (p) {
       const focus = [p.ball.carrier?.id, p.controlled?.id].filter(Boolean);
       squad.sync(p, dt, time, { focus, after: G.after, me: G.user !== null && G.phase !== 'call' ? p.controlled?.id : null });
-      ballView.sync(p, dt);
+      ballView.sync(p, dt, squad);
       follow(p, dt);
       ui.markers(markersFor(p));
     }
