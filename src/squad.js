@@ -316,7 +316,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     const lying = [...seen].filter((v) => v.fallK > 0.3);
     if (lying.length < 2) return;
     const CLEAR = 0.45;
-    for (let i = 0; i < lying.length; i++) for (let j = i + 1; j < lying.length; j++) {
+    for (let pass = 0; pass < 3; pass++) for (let i = 0; i < lying.length; i++) for (let j = i + 1; j < lying.length; j++) {
       let a = lying[i], b = lying[j];
       if (a.player?.tackledBy === b.player || b.player?.tackledBy === a.player) continue;
       if (b.fallK > a.fallK) [a, b] = [b, a]; // b: the later one down
@@ -340,7 +340,8 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   function clearOfFallen(seen) {
     const lying = [...seen].filter((v) => v.fallK > 0.3);
     if (!lying.length) return;
-    for (const v of seen) {
+    // (A man pushed off one body in a pile can be pushed onto another: a few passes settle it.)
+    for (let pass = 0; pass < 4; pass++) for (const v of seen) {
       if (v.fallK > 0.3) continue;
       const g = v.bot.group.position;
       for (const l of lying) {
