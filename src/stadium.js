@@ -51,6 +51,20 @@ export function createStadium(GFX, scene) {
     const zone = (team, y0, flip) => {
       g.fillStyle = team.colors[0];
       g.fillRect(0, Y(y0 + 10), W, 10 * PX);
+      // Diagonal stripes in the paint, darker, and a shade toward the end line, so it reads as painted turf.
+      g.save();
+      g.beginPath(); g.rect(0, Y(y0 + 10), W, 10 * PX); g.clip();
+      g.fillStyle = 'rgba(0,0,0,0.14)';
+      for (let k = -12; k < WIDTH + 12; k += 3) {
+        g.beginPath();
+        g.moveTo(k * PX, Y(y0 + 10)); g.lineTo((k + 1.5) * PX, Y(y0 + 10));
+        g.lineTo((k + 11.5) * PX, Y(y0)); g.lineTo((k + 10) * PX, Y(y0));
+        g.fill();
+      }
+      const shade = g.createLinearGradient(0, Y(flip ? y0 : y0 + 10), 0, Y(flip ? y0 + 10 : y0));
+      shade.addColorStop(0, 'rgba(0,0,0,0.28)'); shade.addColorStop(1, 'rgba(0,0,0,0)');
+      g.fillStyle = shade; g.fillRect(0, Y(y0 + 10), W, 10 * PX);
+      g.restore();
       g.save();
       g.translate(W / 2, Y(y0 + 5));
       if (flip) g.rotate(Math.PI);

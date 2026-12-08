@@ -41,7 +41,7 @@ export function createGame(ctx) {
     G.g = createMatch({ teams, user, quarter: mode === 'demo' ? 3 : s.quarter, playoff });
     G.user = user; G.mode = mode; G.season = season;
     G.diff = user === null ? undefined : DIFFICULTY[s.difficulty];
-    G.paused = false; G.then = null;
+    G.paused = false; G.then = null; G.lastText = '';
     ballView.show(true);
     stadium.paint(teams[0], teams[1]);
     stadium.setCrowd(teams[0], teams[1]);
@@ -79,7 +79,7 @@ export function createGame(ctx) {
     G.calls = { off: offCall, def: defCall };
     const side = off === G.user ? 'offense' : 'defense';
     ui.showCall({
-      side, pat: g.next === 'pat', situation: situation(),
+      side, pat: g.next === 'pat', situation: situation(), last: G.lastText,
       offense: OFFENSE_PLAYS, defense: DEFENSE_PLAYS, special: specialsFor(),
       receivers: RECEIVER_KEYS,
       timeouts: g.timeouts[G.user],
@@ -135,7 +135,11 @@ export function createGame(ctx) {
     director.mode = opts.kind === 'kickoff' || opts.kind === 'punt' || opts.kind === 'fieldGoal' ? 'kick' : 'field';
     director.deep = 0;
     director.defense = G.user !== null && opts.off !== G.user && opts.kind !== 'kickoff';
+    // A new side of the ball, or a long way from the last play: cut, as the broadcast does, rather than swing across.
+    const [fx, fy] = director.focus;
+    const cut = director.facing !== facing() || Math.hypot(fx - opts.ballX, fy - opts.los) > 25;
     director.at(opts.ballX, opts.los, facing());
+    if (cut) director.cut();
     hudUpdate();
     ui.hint(hintFor());
     ui.touch(touchFor());
@@ -179,7 +183,7 @@ export function createGame(ctx) {
   // ——— the frame
   function update(dt, time) {
     const g = G.g;
-    if (!g || G.paused) { if (G.play) squad.sync(G.play, 0, time, {}); return; }
+    if (!g || G.paused) { if (G.play) squad.sync(G.play, 0, time, { me: G.user !== null ? G.play.controlled?.id : null }); return; }
     G.t += dt;
     const controls = input.read();
     const f = facing();
@@ -267,7 +271,7 @@ export function createGame(ctx) {
     const p = G.play;
     if (p) {
       const focus = [p.ball.carrier?.id, p.controlled?.id].filter(Boolean);
-      squad.sync(p, dt, time, { focus, after: G.after });
+      squad.sync(p, dt, time, { focus, after: G.after, me: G.user !== null && G.phase !== 'call' ? p.controlled?.id : null });
       ballView.sync(p, dt);
       follow(p, dt);
       ui.markers(markersFor(p));
@@ -303,8 +307,14 @@ export function createGame(ctx) {
       director.deep += ((long > 18 ? 1 : 0) - director.deep) * Math.min(1, dt * 1.5);
     } else director.deep += (0 - director.deep) * Math.min(1, dt * 0.8);
     if (G.phase === 'presnap' || G.phase === 'call' || G.phase === 'kick') { x = G.opts.ballX; y = G.opts.los; }
+    // On defense, keep the player's man in the picture: if he is between the camera and the ball, back off to him.
+    const me = p.controlled, f = facing();
+    if (director.defense && me && G.phase === 'live') {
+      const behind = (y - me.y) * f;
+      if (behind > 2) { y -= f * Math.min(behind - 2, 16); x = x * 0.7 + me.x * 0.3; }
+    }
     if (director.mode === 'kick' && (b.mode === 'held' && b.carrier && p.t > 1.5)) director.mode = 'field';
-    director.at(x, y, facing());
+    director.at(x, y, f);
   }
 
   /** Markers over heads: the player's man (a ring), and, with the quarterback in his hands, the receivers' keys. */
@@ -387,6 +397,7 @@ export function createGame(ctx) {
     const late = (g.quarter >= 4 || g.period === 'overtime' ? 0.5 : g.quarter === 2 && g.clock < 120 ? 0.25 : 0) + (Math.abs(g.score[0] - g.score[1]) <= 8 ? 0.3 : 0);
     sfx.tension(late);
     ui.ticker(out.text);
+    G.lastText = out.text;
     hudUpdate();
     // Give the banner its moment, then the next play.
     G.phase = 'break'; G.t = 0; G.breakFor = out.scored ? 1.3 : 0.25;

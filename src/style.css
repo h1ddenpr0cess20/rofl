@@ -81,6 +81,7 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 .call { position: absolute; inset: 0; display: flex; flex-direction: column; background: linear-gradient(rgba(3,6,14,.55), rgba(3,6,14,.92) 30%); padding: 64px 14px 10px; z-index: 2; }
 .chead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .csit { display: grid; } .csit b { font-size: 20px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; } .csit span { color: var(--gold); font-weight: 700; }
+.clast { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
 .cgrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; align-content: start; }
 .pcard { display: grid; gap: 3px; text-align: left; background: rgba(12, 18, 36, .92); border: 2px solid var(--line); border-radius: 12px; padding: 8px; }
 .pcard.focus, .pcard:hover { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255,210,58,.25); }
@@ -96,8 +97,8 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 .playart .drop { fill: none; stroke: rgba(255,255,255,.5); stroke-width: .3; stroke-dasharray: .5 .5; }
 .playart .block { fill: none; stroke: #fff; stroke-width: .35; }
 .playart .check { fill: none; stroke: #39d0ff; stroke-width: .25; }
-.playart .o { fill: #fff; } .playart .o.ghost { fill: rgba(255,255,255,.35); } .playart .o.target { fill: #39d0ff; }
-.playart .lbl { font: 900 1.4px sans-serif; fill: #001; text-anchor: middle; dominant-baseline: central; }
+.playart .o { fill: #fff; stroke: #0b2a12; stroke-width: .25; } .playart .o.ghost { fill: rgba(255,255,255,.35); } .playart .o.target { fill: #39d0ff; }
+.playart .lbl { font: 900 2.1px sans-serif; fill: #001; text-anchor: middle; dominant-baseline: central; }
 .playart .d { font: 900 2.8px sans-serif; paint-order: stroke; stroke: #0b2a12; stroke-width: .5px; fill: #ff5a4a; text-anchor: middle; dominant-baseline: central; }
 .playart .zone.deep { fill: rgba(57,140,255,.35); stroke: #3a8cff; stroke-width: .2; }
 .playart .zone.under { fill: rgba(255,210,58,.3); stroke: #ffd23a; stroke-width: .2; }

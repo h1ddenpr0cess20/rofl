@@ -26,6 +26,18 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   const dressed = { O: null, D: null };
   let turn = 0;
 
+  // The player's man: a ring on the turf under him, as the broadcast games mark him, and a fainter one that pulses.
+  const ringMat = new GFX.MeshBasicMaterial({ color: '#39d0ff', transparent: true, opacity: 0.85, depthWrite: false });
+  const pulseMat = new GFX.MeshBasicMaterial({ color: '#39d0ff', transparent: true, opacity: 0.4, depthWrite: false });
+  const ring = new GFX.Group();
+  // (A torus pressed flat: the engine has no ring.)
+  const flat = (geo, mat) => { const m = new GFX.Mesh(geo, mat); m.rotation.x = -Math.PI / 2; m.scale.z = 0.15; m.renderOrder = 2; ring.add(m); return m; };
+  flat(new GFX.TorusGeometry(0.68, 0.06, 4, 48), ringMat);
+  const pulse = flat(new GFX.TorusGeometry(0.83, 0.03, 4, 48), pulseMat);
+  ring.position.y = 0.025;
+  ring.visible = false;
+  scene.add(ring);
+
   /** Dresses unit `unit` ('O' or 'D') in `team`'s finish (teams.js), or a finish given in full. */
   function dress(unit, team, finish = team.finish) {
     const set = unit === 'O' ? O : D;
@@ -69,7 +81,18 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
    * Puts the robots where `play` (sim/play.js) has its players. `focus` are ids posed every frame (the carrier, the
    * player's man). `after`: { celebrate: Set of ids, dance } once the whistle has gone.
    */
-  function sync(play, dt, time, { focus = [], after = null } = {}) {
+  function sync(play, dt, time, { focus = [], after = null, me = null } = {}) {
+    const mine = me ? play.byId.get(me) : null;
+    ring.visible = !!mine && !after;
+    if (mine) {
+      const [x, , z] = toWorld(mine.x, mine.y);
+      ring.position.x = x; ring.position.z = z;
+      const k = (time * 1.6) % 1;
+      pulse.scale.set(1 + k * 0.45, 1 + k * 0.45, 0.15);
+      pulseMat.opacity = 0.45 * (1 - k);
+      ringMat.color.set(mine.team === play.off ? '#39d0ff' : '#ffd23a');
+      pulseMat.color.copy(ringMat.color);
+    }
     const seen = new Set();
     for (const p of play.players) {
       const v = viewOf(p);
@@ -111,7 +134,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   }
 
   /** Stands everyone still in a pose (the menus behind). */
-  function hide() { for (const v of all) v.bot.group.visible = false; }
+  function hide() { for (const v of all) v.bot.group.visible = false; ring.visible = false; }
 
   return { O, D, all, dress, sync, hide, viewOf };
 }

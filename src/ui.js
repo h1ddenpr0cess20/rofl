@@ -323,6 +323,7 @@ export function createUI(root, { save, handlers: h, project }) {
     call.focus = 0;
     renderCall();
     callEl.hidden = false;
+    ticker.style.visibility = 'hidden';
   }
   function callGroups(o) {
     if (o.side === 'offense') {
@@ -349,7 +350,7 @@ export function createUI(root, { save, handlers: h, project }) {
     });
     callEl.replaceChildren(
       el('div', { class: 'chead' },
-        el('div', { class: 'csit' }, el('b', {}, o.side === 'offense' ? 'Offense' : 'Defense'), el('span', {}, o.situation)),
+        el('div', { class: 'csit' }, el('b', {}, o.side === 'offense' ? 'Offense' : 'Defense'), el('span', {}, o.situation), o.last ? el('small', { class: 'clast' }, `Last play: ${o.last}`) : null),
         el('div', { class: 'seg' }, ...Object.keys(groups).map((k) => el('button', { class: k === call.tab ? 'on' : '', onClick: () => { call.tab = k; call.focus = 0; renderCall(); } }, names[k] ?? k))),
         el('button', { class: 'pill', disabled: !o.timeouts, onClick: () => { o.onTimeout(); o.timeouts--; renderCall(); } }, `Timeout (${o.timeouts})`)),
       el('div', { class: 'cgrid' }, ...call.cards),
@@ -423,7 +424,7 @@ export function createUI(root, { save, handlers: h, project }) {
       buttons.dataset.key = key;
       buttons.replaceChildren(...list.map((b) => el('button', { class: `tb${b.label.length <= 1 ? ' num' : ''}`, onPointerdown: (e) => { e.preventDefault(); h.onPress(b.name); } }, b.label)));
     },
-    showCall, hideCall() { callEl.hidden = true; },
+    showCall, hideCall() { callEl.hidden = true; ticker.style.visibility = ''; },
     /** The play-call screen from the controls: move the focus (dx, dy), pick, or change the tab. */
     callNav(dx, dy) {
       if (callEl.hidden) return;

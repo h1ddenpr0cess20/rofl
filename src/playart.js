@@ -56,7 +56,7 @@ export function offenseArt(play, labels = {}) {
     if (a?.type === 'check') lines += `<circle class="check" cx="${X(at[0])}" cy="${Y(at[1] + 0.2)}" r="1.1"/>`;
     if (pos === 'QB' && a?.drop && play.kind === 'pass') lines += poly([at, ...a.drop.map(([r, d]) => [r, d])], 'drop', false);
     const label = labels[pos];
-    marks += `<circle class="o${label ? ' target' : ''}" cx="${X(at[0])}" cy="${Y(at[1])}" r="0.95"/>`;
+    marks += `<circle class="o${label ? ' target' : ''}" cx="${X(at[0])}" cy="${Y(at[1])}" r="${label ? 1.45 : 1.05}"/>`;
     if (label) marks += `<text class="lbl" x="${X(at[0])}" y="${Y(at[1] - 0.05)}">${label}</text>`;
   }
   return frame(lines + marks);
