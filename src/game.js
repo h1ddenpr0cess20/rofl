@@ -109,7 +109,7 @@ export function createGame(ctx) {
     G.phase = 'break';
     G.t = 0; G.breakFor = seconds;
     ui.banner(text, 'info');
-    sfx.whistle();
+    sfx.whistle(seconds > 2);
     hudUpdate();
   }
 
@@ -333,7 +333,7 @@ export function createGame(ctx) {
         case 'snap': sfx.snap(); break;
         case 'throw': sfx.throw(); break;
         case 'catch': sfx.catch(); G.cheer = Math.max(G.cheer, 0.3); sfx.roar(0.2); break;
-        case 'interception': sfx.catch(); ui.banner('INTERCEPTED!', 'big'); G.cheer = 1; sfx.roar(0.9); shake(0.05); break;
+        case 'interception': sfx.catch(); sfx.turnover(); ui.banner('INTERCEPTED!', 'big'); G.cheer = 1; sfx.roar(0.9); shake(0.05); break;
         case 'incomplete': sfx.drop(); break;
         case 'pop': sfx.clank(0.7); break;
         case 'tackle': sfx.clank(1); shake(0.04); break;
@@ -341,8 +341,8 @@ export function createGame(ctx) {
         case 'fumble': ui.banner('FUMBLE!', 'big'); sfx.roar(0.7); break;
         case 'kick': sfx.kick(); break;
         case 'broken': sfx.roar(0.3); break;
-        case 'touchdown': sfx.horn(); sfx.roar(1.2); G.cheer = 1; shake(0.06); break;
-        case 'fgGood': sfx.horn(); sfx.roar(0.8); G.cheer = 0.8; break;
+        case 'touchdown': sfx.touchdown(); sfx.roar(1.2); G.cheer = 1; shake(0.06); break;
+        case 'fgGood': sfx.fieldGoal(); sfx.roar(0.8); G.cheer = 0.8; break;
         case 'fgMiss': sfx.bad(); break;
         default:
       }
@@ -380,8 +380,12 @@ export function createGame(ctx) {
     else if (kind === 'Safety') ui.banner('SAFETY!', 'big');
     else if (kind === 'PAT' || kind === '2PT') ui.banner(out.text, 'info');
     else if (out.text) ui.banner(out.text, out.big && out.text.length <= 18 ? 'big' : 'info');
-    if (out.text.includes('First down')) { sfx.charge(); G.cheer = Math.max(G.cheer, 0.4); }
-    if (g.down === 3 && g.next === 'scrimmage' && wasNext === 'scrimmage' && before.down !== 3) sfx.roar(0.25);
+    if (out.text.includes('First down')) { sfx.roar(0.45); G.cheer = Math.max(G.cheer, 0.4); }
+    if (out.text.includes('Fumble!') || out.text.includes('Turnover on downs')) sfx.turnover();
+    // Third down, the home side on defense: the organ, and the crowd gets up.
+    if (g.down === 3 && g.next === 'scrimmage' && wasNext === 'scrimmage' && before.down !== 3 && g.possession === 1) { sfx.charge(); sfx.roar(0.3); }
+    const late = (g.quarter >= 4 || g.period === 'overtime' ? 0.5 : g.quarter === 2 && g.clock < 120 ? 0.25 : 0) + (Math.abs(g.score[0] - g.score[1]) <= 8 ? 0.3 : 0);
+    sfx.tension(late);
     ui.ticker(out.text);
     hudUpdate();
     // Give the banner its moment, then the next play.

@@ -74,7 +74,7 @@ const handlers = {
   onPause: () => pause(),
   onResume: () => { ui.go(null); game.pause(false); },
   onTimeout: () => game.timeout(),
-  onQuit: () => { game.quit(); ui.go('title'); demo(); },
+  onQuit: () => { game.quit(); ui.go('title'); music.scene('menu'); demo(); },
   onStick: (x, y, on) => input.stick(x, y, on),
   onPress: (name) => input.press(name),
   onPage(page, args) {
@@ -184,6 +184,7 @@ function showcaseTick(dt, time) {
 let current = null;
 function play({ teams, user, mode, playoff = false }) {
   current = { teams, user, mode };
+  music.scene('game');
   ui.go(null);
   shown = null;
   game.start({ teams, user, mode, playoff });
@@ -220,6 +221,7 @@ function finishedGame() {
 function afterFinal() {
   const mode = current?.mode;
   current = null;
+  music.scene('menu');
   game.quit();
   ui.go(mode === 'season' ? 'season' : 'title');
   demo();
