@@ -65,12 +65,12 @@ export function offenseArt(play, labels = {}) {
 /** Where defender `pos` lines up for call `j`, against a spread look (for the drawing only). */
 function align(pos, j, f) {
   const naturally = { LCB: 'X', RCB: 'Z', NB: 'Y', MLB: 'RB', FS: null }[pos];
-  if (['LE', 'DT', 'RE'].includes(pos) && j.job !== 'zone') return { LE: [-3.4, 1], DT: [0.5, 1], RE: [3.4, 1] }[pos];
+  if (['LE', 'DT', 'RE'].includes(pos) && j.job !== 'zone') return { LE: [-4.4, 1.2], DT: [0, 1.2], RE: [4.4, 1.2] }[pos];
   if (j.job === 'man') { const m = f[j.on] ?? [0, 0]; return [m[0] + (m[0] > 0 ? -0.8 : 0.8), j.press ? 1.3 : j.on === 'RB' ? 5 : 6]; }
   if (j.job === 'rush') return [j.lane * 2.2, pos === 'NB' ? 3.5 : 4];
   if (j.job === 'fit') return [j.gap * 2, j.depth ?? 4.5];
   if (j.job === 'zone') {
-    if (['LE', 'DT', 'RE'].includes(pos)) return { LE: [-3.4, 1], DT: [0.5, 1], RE: [3.4, 1] }[pos];
+    if (['LE', 'DT', 'RE'].includes(pos)) return { LE: [-4.4, 1.2], DT: [0, 1.2], RE: [4.4, 1.2] }[pos];
     const deep = j.at[1] >= 14;
     if (pos === 'FS' || pos === 'MLB') return deep ? [j.at[0] * 0.6, 12] : [j.at[0] * 0.6, 5];
     const m = naturally ? f[naturally] : [j.at[0], 0];

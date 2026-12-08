@@ -342,6 +342,7 @@ export function createUI(root, { save, handlers: h, project }) {
     renderCall();
     callEl.hidden = false;
     ticker.style.visibility = 'hidden';
+    clearTimeout(bannerTimer); banner.classList.remove('show');
   }
   function callGroups(o) {
     if (o.side === 'offense') {
@@ -372,7 +373,7 @@ export function createUI(root, { save, handlers: h, project }) {
         el('div', { class: 'seg' }, ...Object.keys(groups).map((k) => el('button', { class: k === call.tab ? 'on' : '', onClick: () => { call.tab = k; call.focus = 0; renderCall(); } }, names[k] ?? k))),
         el('button', { class: 'pill', disabled: !o.timeouts, onClick: () => { o.onTimeout(); o.timeouts--; renderCall(); } }, `Timeout (${o.timeouts})`)),
       el('div', { class: 'cgrid' }, ...call.cards),
-      el('div', { class: 'cfoot' }, 'Click a play, or arrows and Space / A · E and R (B and X) change the tab'));
+      el('div', { class: 'cfoot' }, matchMedia('(pointer: coarse)').matches ? 'Tap a play' : 'Click a play, or arrows and Space / A · E and R (B and X) change the tab'));
   }
   const mark = () => call.cards.forEach((c, i) => c.classList.toggle('focus', i === call.focus));
   function pick(p) { h.onClick?.(); call.opts.onPick(p); }

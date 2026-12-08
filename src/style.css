@@ -99,7 +99,7 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 .playart .check { fill: none; stroke: #39d0ff; stroke-width: .25; }
 .playart .o { fill: #fff; stroke: #0b2a12; stroke-width: .25; } .playart .o.ghost { fill: rgba(255,255,255,.35); } .playart .o.target { fill: #39d0ff; }
 .playart .lbl { font: 900 2.1px sans-serif; fill: #001; text-anchor: middle; dominant-baseline: central; }
-.playart .d { font: 900 2.8px sans-serif; paint-order: stroke; stroke: #0b2a12; stroke-width: .5px; fill: #ff5a4a; text-anchor: middle; dominant-baseline: central; }
+.playart .d { font: 900 2.5px sans-serif; paint-order: stroke; stroke: #0b2a12; stroke-width: .5px; fill: #ff5a4a; text-anchor: middle; dominant-baseline: central; }
 .playart .zone.deep { fill: rgba(57,140,255,.35); stroke: #3a8cff; stroke-width: .2; }
 .playart .zone.under { fill: rgba(255,210,58,.3); stroke: #ffd23a; stroke-width: .2; }
 .playart .man { fill: none; stroke: #ff5a4a; stroke-width: .3; stroke-dasharray: .4 .4; }
@@ -206,6 +206,15 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
   .title .logo b { font-size: clamp(48px, 11vw, 96px); }
   .title .foot { grid-column: 1 / -1; }
   .screen { overflow-y: auto; align-items: safe center; }
+  /* The play cards: the drawing shorter and the name beside the tag, the tip left out, so a row shows whole. */
+  .call { padding-top: 52px; }
+  .chead { margin-bottom: 6px; }
+  .cgrid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .pcard { padding: 6px; }
+  .pcard .art { aspect-ratio: 42 / 24; }
+  .pcard p { display: none; }
+  .pcard b { font-size: 14px; }
+  .cfoot { display: none; }
   .mlist { gap: 6px; }
   .mitem { padding: 7px 14px; }
   .mitem b { font-size: 15px; }
