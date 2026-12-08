@@ -96,6 +96,9 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     if (after?.celebrate?.has(p.id)) return null;
     // Reaching for a ball on its way to him: the last moments of its flight.
     if (b.mode === 'air' && b.air && catcher === p && b.air.T - b.air.t < 0.42) return 'catch';
+    // A defender on the spot where a pass comes down goes up for it too.
+    if (b.mode === 'air' && b.air?.kind === 'pass' && b.air.passer && p.team !== b.air.passer.team && !p.down
+      && b.air.T - b.air.t < 0.42 && Math.hypot(p.x - b.air.x1, p.y - b.air.y1) < 1.6) return 'catch';
     // The back coming to the mesh for a handoff: the pocket made for the ball, the inside arm up, the other under it.
     if (p.job?.job === 'runner' && b.mode === 'held' && b.carrier?.pos === 'QB' && b.carrier !== p && !play.flags.handed
       && play.t > 0 && play.t > (p.job.handoff ?? 0.6) - 0.45) return 'pocket';
@@ -154,6 +157,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       const v = viewOf(p);
       if (!v) continue;
       seen.add(v);
+      v.player = p;
       v.bot.group.visible = true;
       const [x, , z] = toWorld(p.x, p.y);
       v.bot.group.position.set(x, 0, z);
@@ -173,6 +177,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     }
     for (const v of all) if (!seen.has(v)) v.bot.group.visible = false;
     keepApart(seen);
+    apartOnGround(seen);
     clearOfFallen(seen);
 
     // Pose: the focus every frame; the rest by turns, those that changed clip first.
@@ -266,6 +271,14 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     return tmp.set(...v.bot.point('footR', [-0.1246, 0.0292, 0.1576])).applyMatrix4(v.bot.group.matrixWorld);
   }
 
+  /** Where player `p`'s right hand is, in the world: in his palm, just past the wrist. */
+  function handOf(p) {
+    const v = viewOf(p);
+    if (!v) return null;
+    v.bot.group.updateMatrixWorld();
+    return tmp.set(...v.bot.point('handR', [-0.3045, 0.82, 0.0315])).applyMatrix4(v.bot.group.matrixWorld);
+  }
+
   /**
    * Nobody stands in anybody: the sim lets two men locked in a block come right together, so on screen any two on
    * their feet are kept a body apart (a heavy one, a little more), each moved half the difference. At that distance a
@@ -284,6 +297,39 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
         const push = (min - d) / 2;
         A.x -= dx * push; A.z -= dz * push; B.x += dx * push; B.z += dz * push;
       }
+    }
+  }
+
+  /** The line of a man on the ground, feet to head: points along it, in the world (x, z), `f` of his length. */
+  function bodyLine(l) {
+    const lp = l.bot.group.position, yaw = l.bot.group.rotation.y, sgn = l.fallHow === 'back' ? -1 : 1;
+    const fx = Math.sin(yaw) * sgn, fz = Math.cos(yaw) * sgn, len = 1.9 * l.fallK;
+    return [0, 0.25, 0.5, 0.75, 1].map((f) => [lp.x + fx * len * f, lp.z + fz * len * f]);
+  }
+
+  /**
+   * Two men on the ground do not lie in each other (a man who dives on a loose ball next to one already down lands
+   * beside him), except a tackler and the man he took down, who go down wrapped together. The one who went down later
+   * is moved, for the eye only.
+   */
+  function apartOnGround(seen) {
+    const lying = [...seen].filter((v) => v.fallK > 0.3);
+    if (lying.length < 2) return;
+    const CLEAR = 0.45;
+    for (let i = 0; i < lying.length; i++) for (let j = i + 1; j < lying.length; j++) {
+      let a = lying[i], b = lying[j];
+      if (a.player?.tackledBy === b.player || b.player?.tackledBy === a.player) continue;
+      if (b.fallK > a.fallK) [a, b] = [b, a]; // b: the later one down
+      const A = bodyLine(a), B = bodyLine(b);
+      let best = Infinity, ox = 0, oz = 0;
+      for (const [ax, az] of A) for (const [bx, bz] of B) {
+        const d = Math.hypot(bx - ax, bz - az);
+        if (d < best) { best = d; ox = bx - ax; oz = bz - az; }
+      }
+      if (best >= CLEAR) continue;
+      if (best < 1e-3) { const yaw = a.bot.group.rotation.y; ox = Math.cos(yaw); oz = -Math.sin(yaw); } else { ox /= best; oz /= best; }
+      const g = b.bot.group.position;
+      g.x += ox * (CLEAR - best); g.z += oz * (CLEAR - best);
     }
   }
 
@@ -338,5 +384,5 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   /** Stands everyone still in a pose (the menus behind). */
   function hide() { for (const v of all) v.bot.group.visible = false; ring.visible = false; }
 
-  return { O, D, all, dress, sync, hide, viewOf, holding, footOf, get catcher() { return catcher; } };
+  return { O, D, all, dress, sync, hide, viewOf, holding, footOf, handOf, get catcher() { return catcher; } };
 }

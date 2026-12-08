@@ -7,6 +7,7 @@ import { createFootball } from 'madness-engine/props/football';
 import { toWorld, YD } from './field.js';
 
 const SCALE = 1; // real size: 11 in long, next to a 1.76 m robot
+const FLOOR = 0.09; // the ball's middle, lying on its side on the turf
 const HALF = 0.142, TEE_H = 0.03; // half the ball's length; how high the kicking tee holds its tip
 
 export function createBallView(GFX, scene) {
@@ -33,7 +34,8 @@ export function createBallView(GFX, scene) {
   // When the ball changes hands (a snap, a throw, a catch, a handoff) it does not jump: it carries on from where it was
   // shown, and the difference melts away in a moment. `gap` is that difference; `shownQ` the way it was turned.
   const gap = new GFX.Vector3(), shownQ = new GFX.Quaternion();
-  let was = null, easeT = 0, teeAt = null;
+  let was = null, easeT = 0, teeAt = null, dropped = null;
+  const yAxis = new GFX.Vector3(0, 1, 0);
 
   /**
    * Puts the ball where `play.ball` is: in its carrier's arms where his arms have it (`squad.holding`), and in the air
@@ -45,6 +47,7 @@ export function createBallView(GFX, scene) {
     let [x, y, z] = toWorld(b.x, b.y, b.h * YD);
     const c = b.carrier;
     const arms = b.mode === 'held' && c ? holding?.(c) : null;
+    if (arms || b.mode !== 'held') dropped = null;
     if (arms) {
       // Its long axis (the ball's own +z) along the way he has it pointing, its laces up.
       side.crossVectors(arms.up, arms.axis).normalize();
@@ -54,16 +57,29 @@ export function createBallView(GFX, scene) {
       ({ x, y, z } = arms.at);
       spin = 0;
     } else if (b.mode === 'held' && c) {
-      // On the ground under the center's hand, or (not yet posed) tucked at his right side, pointing the way he faces.
-      const f = c.face, side = 0.26, ahead = 0.12;
-      const fx = Math.sin(f), fy = Math.cos(f);
-      // His front on the field is (sin f, cos f); his right, (cos f, −sin f).
-      const [wx, , wz] = toWorld(c.x + (fx * ahead + fy * side) / YD, c.y + (fy * ahead - fx * side) / YD);
-      x = wx; z = wz;
-      y = c.down > 0 ? 0.25 : c.pos === 'C' && play.t <= 0 ? 0.09 : 1.0;
-      holder.rotation.set(0, Math.PI - f, 0);
-      holder.rotateX(-0.5);
-      if (c.pos === 'C' && play.t <= 0) holder.rotation.set(0, Math.PI - f, 0);
+      // In no arms (he is celebrating): he flips it away from his hand. It tumbles to the turf off to his side, bounces,
+      // rolls a little, settles on its side and stays there, whatever he does next.
+      if (!dropped) {
+        const h = squad?.handOf?.(c), from = h ? [h.x, h.y, h.z] : last ?? [x, FLOOR, z];
+        const fx = Math.sin(c.face), fy = Math.cos(c.face);
+        const [ax, , az] = toWorld(c.x, c.y), [bx, , bz] = toWorld(c.x + (fx * 0.5 + fy) / YD, c.y + (fy * 0.5 - fx) / YD);
+        const n = Math.hypot(bx - ax, bz - az) || 1;
+        dropped = { x: from[0], y: Math.max(FLOOR, from[1]), z: from[2], vx: (bx - ax) / n * 1.3, vz: (bz - az) / n * 1.3, vy: 1.6, spin: 0, yaw: Math.atan2(bx - ax, bz - az) };
+      }
+      const d = dropped;
+      d.vy -= 9.8 * dt; d.y += d.vy * dt; d.x += d.vx * dt; d.z += d.vz * dt;
+      if (d.y <= FLOOR) {
+        d.y = FLOOR;
+        d.vy = d.vy < -1.2 ? -d.vy * 0.3 : 0;
+        const roll = Math.exp(-dt * 4); d.vx *= roll; d.vz *= roll;
+      }
+      const moving = Math.hypot(d.vx, d.vz) > 0.05 || d.y > FLOOR;
+      if (moving) d.spin += dt * 9;
+      x = d.x; y = d.y; z = d.z;
+      holder.quaternion.setFromAxisAngle(yAxis, d.yaw);
+      // Tumbling end over end in the air and rolling on the turf, then still, on its side.
+      holder.rotateX(d.spin);
+      if (!moving) { const r = ((d.spin % Math.PI) + Math.PI) % Math.PI; if (r > 0.01) { d.spin += (r < Math.PI / 2 ? -r : Math.PI - r) * Math.min(1, dt * 8); holder.quaternion.setFromAxisAngle(yAxis, d.yaw); holder.rotateX(d.spin); } }
       spin = 0;
     } else if (b.mode === 'air' && b.air) {
       const a = b.air;
@@ -130,7 +146,7 @@ export function createBallView(GFX, scene) {
     ball, holder, sync,
     get at() { return last; },
     /** A new play: the ball is put down where it is, not slid there. */
-    reset() { was = null; easeT = 0; gap.set(0, 0, 0); teeAt = null; },
+    reset() { was = null; easeT = 0; gap.set(0, 0, 0); teeAt = null; dropped = null; },
     /** The ball's look (progress.js `loadout.ball`). */
     restyle(lo) {
       if (lo.custom) {
