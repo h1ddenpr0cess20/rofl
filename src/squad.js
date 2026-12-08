@@ -69,6 +69,8 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     if (p.act === 'dive') return { clip: 'leap', t: Math.min(1, p.actT / 0.7) };
     if (p.act === 'jump') return { clip: 'jump', t: Math.min(1, p.actT / 0.7) };
     // (The ball leaves his hand as the arm comes through.)
+    // (A spike is no throw: posed over standing, carry.js 'spike'.)
+    if (p.act === 'throw' && play.kind === 'spike') return { clip: 'idle', loop: true };
     if (p.act === 'throw') return { clip: 'cast', t: Math.min(1, 0.34 + p.actT / 0.55) };
     // (A kick is posed over standing still: kicks.js.)
     if (p.act === 'kick') return { clip: 'idle', loop: true };
@@ -105,6 +107,8 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     if (p.job?.job === 'runner' && b.mode === 'held' && b.carrier?.pos === 'QB' && b.carrier !== p && !play.flags.handed
       && play.t > 0 && play.t > (p.job.handoff ?? 0.6) - 0.45) return 'pocket';
     if (p.eng && b.carrier !== p && !p.down) return 'block';
+    // The spike: slammed into the turf in front of him.
+    if (p.act === 'throw' && play.kind === 'spike' && p.actT < 0.6) return 'spike';
     if (b.carrier !== p || b.mode !== 'held') return null;
     if (p.pos === 'C' && play.t <= 0) return 'snap';
     if (p.job?.job === 'holder' && !b.kicked) return 'hold';
@@ -231,9 +235,10 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       const cx = 0, cy = 1.3, cz = 0.05, dx = fa.x - cx, dy = fa.y - cy, dz = fa.z - cz, n = Math.hypot(dx, dy, dz) || 1;
       const out = 0.3 + 1.2 * Math.min(1, a.t / 0.12);
       v.ballAt = [cx + dx / n * out, cy + dy / n * out, cz + dz / n * out];
-    } else v.ballAt = null;
+    } else if (v.carry === 'spike') v.ballAt = { u: Math.min(1, (v.player?.actT ?? 1) / 0.15) };
+    else v.ballAt = null;
     // The hand on the ball closed round it; the other left to the clip.
-    const hands = { tuck: 'R', tuckL: 'L', ready: 'both', secure: 'both', catch: 'both', toss: 'both', throw: 'R', snap: 'R', pocket: 'both', hold: 'L', block: 'both' }[v.carry] ?? null;
+    const hands = { tuck: 'R', tuckL: 'L', ready: 'both', secure: 'both', catch: 'both', toss: 'both', spike: 'R', throw: 'R', snap: 'R', pocket: 'both', hold: 'L', block: 'both' }[v.carry] ?? null;
     const key = hands && `${v.carry}:${hands}`;
     if (key !== v.hands) {
       v.bot.hands('relaxed', { hand: 'both' });

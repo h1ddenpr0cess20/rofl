@@ -10,6 +10,7 @@
  *   catch  (not yet his) the hands out to meet it; secure, both hands on it just after
  *   pocket (not yet his) the back's arms open for the handoff
  *   toss   (no longer his) the quarterback's arms following a pitch out toward the back
+ *   spike  (no longer his) the quarterback's hand driving it down into the turf
  *   block  (no ball at all) a lineman's hands on the man he is blocking
  *
  * `pose` runs inside the engine's pose (its `after` hook), `frame` after it, from the bones where they are.
@@ -25,6 +26,7 @@ export const HANDS = {
   secure: { curl: [0.4, 0.5, 0.3], thumb: 0.4, spread: 0.3 },
   catch: { curl: [0.12, 0.15, 0.1], thumb: 0.15, spread: 0.55 },
   toss: { curl: [0.08, 0.1, 0.08], thumb: 0.1, spread: 0.45 },
+  spike: { curl: [0.25, 0.3, 0.25], thumb: 0.25, spread: 0.2 },
   snap: { curl: [0.3, 0.4, 0.25], thumb: 0.3, spread: 0.4 },
   pocket: { curl: [0.15, 0.2, 0.12], thumb: 0.2, spread: 0.2 },
   hold: { curl: [0.1, 0.15, 0.1], thumb: 0.1, spread: 0.3 },
@@ -62,6 +64,16 @@ export function pose(k, how, ball = null, mem = {}) {
         dirs: [[HAND[S].palm, C.dir([-m, 0, 0]), 0.02], [HAND[S].along, norm(add(C.dir([0, 0, 1]), C.dir([0, 1, 0]), 0.6)), 0.012]],
       });
     }
+    return;
+  }
+  if (how === 'spike') {
+    // The spike: bent over it, the right hand driving it down from the chest into the turf in front of him.
+    const u = ball?.u ?? 1;
+    k.turn('spine', 0.35 * u, 0, 0); k.turn('neck', -0.2 * u, 0, 0);
+    k.compute();
+    const C = chestOf(k), down = C.dir([0, -1, 0]);
+    const from = [-0.12, 1.25, 0.35], to = [-0.15, 0.7, 0.45];
+    solve('R', { point: HAND.R.center, to: C.at(from.map((v, i) => v + (to[i] - v) * u)), dirs: [[HAND.R.palm, down, 0.02]] });
     return;
   }
   if (how === 'pocket') {
