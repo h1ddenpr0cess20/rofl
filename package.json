@@ -1,0 +1,20 @@
+{
+  "name": "rofl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ROFL, the Robot Football League: 8-on-8 American football with robots, built on the Madness engine",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test \"test/**/*.test.js\"",
+    "sim": "node scripts/sim-games.mjs"
+  },
+  "dependencies": {
+    "madness-engine": "git+https://github.com/h1ddenpr0cess20/madness-engine.git"
+  },
+  "devDependencies": {
+    "vite": "^7.1.0"
+  }
+}
