@@ -159,7 +159,7 @@ export function createUI(root, { save, handlers: h, project }) {
         el('td', {}, String(i + 1)), el('td', {}, el('i', { class: 'dot', style: `background:${teamById(r.id).colors[0]}` }), teamName(teamById(r.id))), el('td', {}, recordText(r)), el('td', {}, String(r.pf)), el('td', {}, String(r.pa)))));
     const lastWeek = s.results.filter((r) => r.week === (s.playoffs ? WEEKS - 1 : s.week - 1));
     const results = el('div', { class: 'results' }, ...lastWeek.map((r) => el('div', { class: `res${r.home === s.user || r.away === s.user ? ' me' : ''}` }, `${teamById(r.away).abbr} ${r.as} @ ${teamById(r.home).abbr} ${r.hs}`)));
-    const playoffs = s.playoffs ? el('div', { class: 'bracket' }, ...[...s.playoffs.done.flat(), ...s.playoffs.round].map((m) => el('div', { class: `res${m.home === s.user || m.away === s.user ? ' me' : ''}` },
+    const playoffs = s.playoffs ? el('div', { class: 'bracket' }, ...[...s.playoffs.done.flat(), ...(s.champion ? [] : s.playoffs.round)].map((m) => el('div', { class: `res${m.home === s.user || m.away === s.user ? ' me' : ''}` },
       el('small', {}, m.name ?? 'Semifinal'), ` ${teamById(m.away).abbr}${m.result ? ' ' + m.result.away : ''} @ ${teamById(m.home).abbr}${m.result ? ' ' + m.result.home : ''}`))) : null;
     let status;
     if (s.champion) status = el('div', { class: 'next champ' }, el('b', {}, s.champion === s.user ? '🏆 Gear Bowl champions!' : `${teamName(teamById(s.champion))} won the Gear Bowl`), el('button', { class: 'pill go', onClick: () => h.onNewSeason(s.user, true) }, 'Next season'));
