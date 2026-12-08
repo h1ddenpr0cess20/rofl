@@ -24,7 +24,7 @@ export function createGame(ctx) {
   const { squad, ballView, stadium, director, sfx, ui, input } = ctx;
   const G = {
     phase: 'idle', g: null, play: null, opts: null, calls: null, user: null, mode: 'demo', season: null,
-    t: 0, seenEvents: 0, banner: null, after: null, meter: null, cheer: 0, onFinal: null, cpuSnapAt: 0, paused: false,
+    t: 0, seenEvents: 0, banner: null, after: null, meter: null, cheer: 0, onFinal: null, cpuSnapAt: 0, paused: false, then: null,
   };
 
   const userTeam = () => G.user;
@@ -41,7 +41,7 @@ export function createGame(ctx) {
     G.g = createMatch({ teams, user, quarter: mode === 'demo' ? 3 : s.quarter, playoff });
     G.user = user; G.mode = mode; G.season = season;
     G.diff = user === null ? undefined : DIFFICULTY[s.difficulty];
-    G.paused = false;
+    G.paused = false; G.then = null;
     ballView.show(true);
     stadium.paint(teams[0], teams[1]);
     stadium.setCrowd(teams[0], teams[1]);
@@ -65,8 +65,7 @@ export function createGame(ctx) {
     if (go === 'warning') return pauseFor('Two-minute warning', 1.6);
     if (!go) {
       if (g.over) return final();
-      const text = q === 2 && g.quarter === 3 ? 'Halftime' : g.period === 'overtime' && q === 4 ? 'Overtime! Next score wins' : `End of the ${quarterText({ ...g, quarter: q, period: 'regulation' })} quarter`;
-      return pauseFor(text, 2.2);
+      return pauseFor(breakText(q, g), 2.2);
     }
     hudUpdate();
     if (g.next === 'kickoff') return setup(null, null);
@@ -188,7 +187,10 @@ export function createGame(ctx) {
 
     switch (G.phase) {
       case 'break':
-        if (G.t > G.breakFor) nextPlay();
+        if (G.t > G.breakFor) {
+          if (G.then) { const text = G.then; G.then = null; pauseFor(text, text === 'Two-minute warning' ? 1.6 : 2.2); }
+          else nextPlay();
+        }
         break;
       case 'call': {
         // The play-call screen, from the keys or the pad: the focus moves once a push.
@@ -369,7 +371,7 @@ export function createGame(ctx) {
     const g = G.g;
     const p = G.play;
     const wasNext = g.next;
-    const before = { off: g.possession, down: g.down, score: [...g.score] };
+    const before = { off: g.possession, down: g.down, score: [...g.score], quarter: g.quarter, period: g.period };
     const out = applyResult(g, p.result, p.kind === 'kickoff' ? null : G.calls.off);
     director.mode = 'field';
     const kind = out.scored?.how;
@@ -384,6 +386,16 @@ export function createGame(ctx) {
     hudUpdate();
     // Give the banner its moment, then the next play.
     G.phase = 'break'; G.t = 0; G.breakFor = out.scored ? 1.3 : 0.25;
+    // The play ran the clock out (or under two minutes): say so before the next one.
+    if (!g.over && (g.quarter !== before.quarter || g.period !== before.period || (g.period === 'overtime' && g.clock === g.quarterLength))) G.then = breakText(before.quarter, g);
+    else if (out.warning) G.then = 'Two-minute warning';
+  }
+
+  function breakText(q, g) {
+    if (q === 2 && g.quarter === 3) return 'Halftime';
+    if (g.period === 'overtime' && q === 4) return 'Overtime! Next score wins';
+    if (g.period === 'overtime') return 'Another overtime period';
+    return `End of the ${quarterText({ ...g, quarter: q, period: 'regulation' })} quarter`;
   }
 
   function hudUpdate() {

@@ -552,6 +552,8 @@ export function createPlay(o) {
     const g = goalOf(c.team);
     // Forward progress: he falls forward.
     let y = c.y + (how === 'tackle' ? g * 0.4 : 0);
+    // Falling forward across the goal line breaks the plane.
+    if (how === 'tackle' && (g > 0 ? y >= FIELD.goal : y <= 0)) return touchdown(c);
     const own = g > 0 ? y < 0 : y > FIELD.goal; // in his own end zone
     if (own) {
       const caughtThere = play.flags.caughtIn !== undefined && (g > 0 ? play.flags.caughtIn < 0 : play.flags.caughtIn > FIELD.goal);
@@ -1173,7 +1175,7 @@ export function createPlay(o) {
     play.t += dt;
     if (t0 <= 0 && play.t > 0) snap();
     // Kneel and spike.
-    if (kind === 'kneel' && play.t > 0.9) { const q = P(off, 'QB'); q.act = 'kneel'; q.actT = 0; return end({ kind: 'kneel', spot: q.y, stopClock: false }); }
+    if (kind === 'kneel' && play.t > 0.9) { const q = P(off, 'QB'); q.act = 'kneel'; q.actT = 0; return end({ kind: 'kneel', spot: dir > 0 ? Math.max(0.5, q.y) : Math.min(FIELD.goal - 0.5, q.y), stopClock: false }); }
     if (kind === 'spike' && play.t > 0.6) { const q = P(off, 'QB'); q.act = 'throw'; q.actT = 0; ball.mode = 'loose'; ball.carrier = null; ball.drop = { vx: 0, vy: dir, vh: -6, t: 0 }; ball.x = q.x; ball.y = q.y; ball.h = 1.6; emit('spike'); return end({ kind: 'incomplete', spot: los, stopClock: true, spike: true }); }
 
     for (const p of play.players) {
