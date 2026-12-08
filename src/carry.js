@@ -9,6 +9,7 @@
  *   snap   the center's hand on it, on the ground
  *   catch  (not yet his) the hands out to meet it; secure, both hands on it just after
  *   pocket (not yet his) the back's arms open for the handoff
+ *   block  (no ball at all) a lineman's hands on the man he is blocking
  *
  * `pose` runs inside the engine's pose (its `after` hook), `frame` after it, from the bones where they are.
  */
@@ -24,6 +25,8 @@ export const HANDS = {
   catch: { curl: [0.12, 0.15, 0.1], thumb: 0.15, spread: 0.55 },
   snap: { curl: [0.3, 0.4, 0.25], thumb: 0.3, spread: 0.4 },
   pocket: { curl: [0.15, 0.2, 0.12], thumb: 0.2, spread: 0.2 },
+  hold: { curl: [0.1, 0.15, 0.1], thumb: 0.1, spread: 0.3 },
+  block: { curl: [0.35, 0.45, 0.3], thumb: 0.3, spread: 0.15 },
   throw: { curl: [0.45, 0.55, 0.35], thumb: 0.5, spread: 0.3 },
 };
 
@@ -87,6 +90,33 @@ export function pose(k, how, ball = null, mem = {}) {
     }
     return;
   }
+  if (how === 'block') {
+    // Locked in a block: knees bent, leaning into him, both hands on his chest, shoving. (`ball` here is how hard,
+    // 0..1, and where the other man is in his own space, if known.)
+    const shove = ball?.shove ?? 0, them = ball?.at;
+    k.turn('thighL', -0.45, 0, 0.06); k.turn('thighR', -0.45, 0, -0.06); k.turn('shinL', 0.75, 0, 0); k.turn('shinR', 0.75, 0, 0);
+    k.turn('footL', -0.3, 0, 0); k.turn('footR', -0.3, 0, 0);
+    k.move('hips', 0, -0.1, -0.05);
+    k.turn('spine', 0.3 + 0.08 * shove, 0, 0); k.turn('chest', 0.08, 0, 0); k.turn('neck', -0.25, 0, 0); k.turn('head', -0.15, 0, 0);
+    k.compute();
+    const C = chestOf(k), fwd = C.dir([0, 0, 1]), across = C.dir([1, 0, 0]);
+    // His chest's front (a fifth of a meter in from his middle), no farther than the arms go.
+    const mid = C.at([0, 1.33, 0]);
+    let to = them ? sub(them, mid) : C.dir([0, 0, 1]).map((v) => v * 0.45);
+    const n = Math.hypot(...to) || 1;
+    to = add(mid, to.map((v) => v / n), Math.min(0.55, Math.max(0.3, n - 0.2)) + 0.05 * shove);
+    for (const [S, m] of [['R', -1], ['L', 1]]) {
+      solve(S, { point: HAND[S].center, to: add(to, across, m * 0.16), dirs: [[HAND[S].palm, fwd.map((v) => -v), 0.02], [HAND[S].along, C.dir([0, 1, 0.3]), 0.01]] });
+    }
+    return;
+  }
+  if (how === 'hold') {
+    // On his knees, leaning over the ball stood on its tip on the turf in front of him, one finger on top of it.
+    k.turn('spine', 0.4, 0.25, 0.15); k.turn('chest', 0.2, 0.15, 0); k.turn('neck', -0.3, 0, 0);
+    k.compute();
+    solve('L', { point: HAND.L.center, to: HOLD_TOP, dirs: [[HAND.L.palm, [0, -1, 0], 0.03], [HAND.L.along, [0, 0, 1], 0.01]] });
+    return;
+  }
   if (how === 'snap' && ball) {
     // Over the ball, the back flat, the eyes up the field; the right hand on it.
     const B = [1.15, 0.45, 0.25, -1.1, -0.6]; k.turn('hips', B[0], 0, 0); k.turn('thighL', -B[0], 0, 0); k.turn('thighR', -B[0], 0, 0); k.turn('spine', B[1], 0, 0); k.turn('chest', B[2], 0, 0); k.turn('neck', B[3], 0, 0); k.turn('head', B[4], 0, 0);
@@ -111,6 +141,8 @@ const WRIST = { R: mirror(JOINTS.wrist, -1), L: JOINTS.wrist };
 
 /** Where the ball sits before the snap, in the center's own space: on the ground in front of him, under his hand. */
 export const SNAP = [-0.06, 0.09, 0.38];
+// Where the holder's hand is, in his own space: on top of the ball stood up in front of him and a little to his left.
+const HOLD_TOP = [0.4, 0.33, 0.36];
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a, b, s = 1) => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
@@ -145,6 +177,11 @@ export function frame(bot, how) {
     const ahead = norm(cross(across, [0, 1, 0]));
     const axis = norm(add(ahead, [0, 1, 0], 0.35));
     return { at: add(mid, ahead, 0.02), axis, up: norm(cross(axis, across)) };
+  }
+  if (how === 'hold') {
+    // Stood on its tip under his finger, leaning back a touch.
+    const h = bot.point('handL', HAND.L.center);
+    return { at: [h[0], 0.15, h[2]], axis: norm([0, 1, -0.15]), up: [0, 0, -1] };
   }
   if (how === 'snap') {
     // On the ground under his hand, pointing up the field.

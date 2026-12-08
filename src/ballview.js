@@ -7,6 +7,7 @@ import { createFootball } from 'madness-engine/props/football';
 import { toWorld, YD } from './field.js';
 
 const SCALE = 1; // real size: 11 in long, next to a 1.76 m robot
+const HALF = 0.142, TEE_H = 0.03; // half the ball's length; how high the kicking tee holds its tip
 
 export function createBallView(GFX, scene) {
   const ball = createFootball(GFX, { palette: 'pro', detail: 0.8 });
@@ -20,6 +21,11 @@ export function createBallView(GFX, scene) {
   blob.rotation.x = -Math.PI / 2;
   scene.add(blob);
 
+  // The kicking tee: a little orange cup on a stand.
+  const tee = new GFX.Mesh(new GFX.CylinderGeometry(0.03, 0.055, TEE_H + 0.012, 16), new GFX.MeshStandardMaterial({ color: '#ff7a1a', roughness: 0.6 }));
+  tee.visible = false;
+  scene.add(tee);
+
   let spin = 0, last = null;
   const v = new GFX.Vector3(), q = new GFX.Quaternion(), fwd = new GFX.Vector3(0, 0, 1);
 
@@ -27,7 +33,7 @@ export function createBallView(GFX, scene) {
   // When the ball changes hands (a snap, a throw, a catch, a handoff) it does not jump: it carries on from where it was
   // shown, and the difference melts away in a moment. `gap` is that difference; `shownQ` the way it was turned.
   const gap = new GFX.Vector3(), shownQ = new GFX.Quaternion();
-  let was = null, easeT = 0;
+  let was = null, easeT = 0, teeAt = null;
 
   /**
    * Puts the ball where `play.ball` is: in its carrier's arms where his arms have it (`squad.holding`), and in the air
@@ -77,15 +83,27 @@ export function createBallView(GFX, scene) {
         const w = 1 - left / 0.3, k = w * w * (3 - 2 * w);
         x += (to.at.x - x) * k; y += (to.at.y - y) * k; z += (to.at.z - z) * k;
       }
+    } else if (b.mode === 'tee') {
+      // On the kicking tee: stood on its tip, leaning back a touch, laces away from the kicker.
+      // (Its tip up; its top leaning toward the kicker, who comes from behind it: field −y, world +z when dir > 0.)
+      holder.rotation.set(-Math.PI / 2 + 0.15 * ((play.dir ?? 1) > 0 ? 1 : -1), 0, 0);
+      y = TEE_H + HALF;
+      spin = 0;
     } else {
       // Loose: tumbling as it bounces.
       spin += dt * 8;
       holder.rotation.set(spin * 0.7, spin * 0.3, 0);
       y = Math.max(y, 0.14);
     }
-    // Changed hands: carry on from where it was shown.
+    tee.visible = holder.visible && (b.mode === 'tee' || (b.air?.kind === 'kickoff' && b.air.t < 2));
+    if (b.mode === 'tee') { teeAt = [x, z]; }
+    if (teeAt) tee.position.set(teeAt[0], (TEE_H + 0.012) / 2, teeAt[1]);
+    // Changed hands: carry on from where it was shown (a kick, from the kicking foot).
     const now = `${b.mode}:${c?.id ?? ''}:${b.air?.kind ?? ''}`;
     if (was !== null && now !== was && last) {
+      const kicker = b.air && (b.air.kind === 'punt' || b.air.kind === 'kickoff' || b.air.kind === 'fg') ? play.players.find((p) => p.act === 'kick') : null;
+      const foot = kicker && b.air.kind === 'punt' ? squad?.footOf?.(kicker) : null;
+      if (foot) last = [foot.x, foot.y + 0.1, foot.z];
       gap.set(last[0] - x, last[1] - y, last[2] - z);
       if (gap.length() > 3) gap.set(0, 0, 0);
       easeT = 0.3;
@@ -112,7 +130,7 @@ export function createBallView(GFX, scene) {
     ball, holder, sync,
     get at() { return last; },
     /** A new play: the ball is put down where it is, not slid there. */
-    reset() { was = null; easeT = 0; gap.set(0, 0, 0); },
+    reset() { was = null; easeT = 0; gap.set(0, 0, 0); teeAt = null; },
     /** The ball's look (progress.js `loadout.ball`). */
     restyle(lo) {
       if (lo.custom) {
@@ -120,6 +138,6 @@ export function createBallView(GFX, scene) {
         ball.setStyle({ stripes: lo.stripeLayout });
       } else ball.setPalette(lo.palette);
     },
-    show(on) { holder.visible = on; blob.visible = on; },
+    show(on) { holder.visible = on; blob.visible = on; if (!on) tee.visible = false; },
   };
 }

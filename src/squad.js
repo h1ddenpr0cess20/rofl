@@ -11,6 +11,8 @@ import { createRobot } from 'madness-engine/people/robot';
 import { OFFENSE, DEFENSE, LINE, DLINE } from './roster.js';
 import { toWorld, YD } from './field.js';
 import { pose as carryPose, frame as carryFrame, HANDS, SNAP } from './carry.js';
+import { fall, fallOf, kneel } from './falls.js';
+import { kick, phase as kickPhase, CONTACT } from './kicks.js';
 
 const BUDGET = 6; // robots posed a frame besides the ones that always are
 
@@ -19,7 +21,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     const bot = createRobot(GFX, { build, detail });
     bot.group.traverse?.((o) => { if (o.isMesh) o.castShadow = true; });
     scene.add(bot.group);
-    return { bot, pos, build, clip: null, t: 0, phase: Math.random() * 10, last: 0, team: -1, unit: build === 'heavy' ? 'D' : 'O', face: 0, posedAt: -1, seed: Math.random() * 10, carry: null, hands: null, mem: {} };
+    return { bot, pos, build, clip: null, t: 0, phase: Math.random() * 10, last: 0, team: -1, unit: build === 'heavy' ? 'D' : 'O', face: 0, posedAt: -1, seed: Math.random() * 10, carry: null, hands: null, mem: {}, fallK: 0, fallHow: 'front', kickU: 0, kickPunt: false, nx: 0, nz: 0 };
   };
   const O = Object.fromEntries(OFFENSE.map((p) => [p, make('standard', p)]));
   const D = Object.fromEntries(DEFENSE.map((p) => [p, make('heavy', p)]));
@@ -62,15 +64,20 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     const speed = Math.hypot(p.vx, p.vy);
     if (after?.celebrate?.has(p.id)) return { clip: 'dance', dance: after.dance ?? 'robot', loop: true };
     if (after?.mourn?.has(p.id)) return { clip: 'idle', loop: true };
-    if (p.down > 0 || p.act === 'tackled') return { clip: 'ko', t: Math.min(1, (p.downT ?? 0) / 0.9) };
+    // Down: standing still under the fall (falls.js), which does the rest.
+    if (p.down > 0 || p.act === 'tackled') return { clip: 'idle', loop: true };
     if (p.act === 'dive') return { clip: 'leap', t: Math.min(1, p.actT / 0.7) };
     if (p.act === 'jump') return { clip: 'jump', t: Math.min(1, p.actT / 0.7) };
     // (The ball leaves his hand as the arm comes through.)
     if (p.act === 'throw') return { clip: 'cast', t: Math.min(1, 0.34 + p.actT / 0.55) };
-    if (p.act === 'kick') return { clip: 'attack', t: Math.min(1, p.actT / 0.7), style: 'front-kick' };
+    // (A kick is posed over standing still: kicks.js.)
+    if (p.act === 'kick') return { clip: 'idle', loop: true };
     if (p.act === 'stiff') return { clip: 'attack', t: Math.min(1, p.actT / 0.5), style: 'palm' };
-    if (p.act === 'kneel') return { clip: 'bow', t: Math.min(0.5, p.actT) };
-    if (p.eng) return { clip: 'attack', t: 0.35 + 0.15 * Math.sin(play.t * 7 + p.x), style: 'palm' };
+    if (p.act === 'kneel') return { clip: 'idle', loop: true, kneel: Math.min(1, p.actT / 0.4) };
+    // Locked in a block: posed over standing (carry.js 'block').
+    if (p.eng && play.ball.carrier !== p) return { clip: 'idle', loop: true, shove: 0.5 + 0.5 * Math.sin(play.t * 6 + p.x * 3) };
+    // The holder on a field goal: down on his knees for the snap, and to hold it for the kick.
+    if (p.job?.job === 'holder' && !play.done) return { clip: 'stance', stance: 'seiza', loop: true };
     if (play.t <= 0 && !play.done) {
       if (LINE.includes(p.pos) || DLINE.includes(p.pos) || (play.kind !== 'kickoff' && p.pos === 'MLB')) return { clip: 'stance', stance: 'horse', loop: true };
       return { clip: 'idle', loop: true };
@@ -92,8 +99,10 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     // The back coming to the mesh for a handoff: the pocket made for the ball, the inside arm up, the other under it.
     if (p.job?.job === 'runner' && b.mode === 'held' && b.carrier?.pos === 'QB' && b.carrier !== p && !play.flags.handed
       && play.t > 0 && play.t > (p.job.handoff ?? 0.6) - 0.45) return 'pocket';
+    if (p.eng && b.carrier !== p && !p.down) return 'block';
     if (b.carrier !== p || b.mode !== 'held') return null;
     if (p.pos === 'C' && play.t <= 0) return 'snap';
+    if (p.job?.job === 'holder' && !b.kicked) return 'hold';
     if (p.act === 'throw') return 'throw';
     if (p.act === 'stiff') return 'tuckL';
     // Just caught: both hands on it a moment, then tucked away.
@@ -106,7 +115,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
    * Who the ball in the air is coming down to: a pass's target; on a snap, the man it is snapped to; a kick, whoever of
    * the other side is under it.
    */
-  let catcher = null;
+  let catcher = null, lastPlay = null;
   function catcherOf(play) {
     const a = play.ball.mode === 'air' ? play.ball.air : null;
     if (!a) return null;
@@ -137,6 +146,8 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       ringMat.color.set(mine.team === play.off ? '#39d0ff' : '#ffd23a');
       pulseMat.color.copy(ringMat.color);
     }
+    // A new play: everyone starts on his feet.
+    if (play !== lastPlay) { lastPlay = play; for (const v of all) { v.fallK = 0; v.mem = {}; v.nx = 0; v.nz = 0; } }
     catcher = catcherOf(play);
     const seen = new Set();
     for (const p of play.players) {
@@ -149,17 +160,26 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       // Field facing (0 = toward +y) to world yaw: the robot's front is +z; field +y is world −z.
       v.bot.group.rotation.y = Math.PI - p.face;
       if (p.down > 0) p.downT = (p.downT ?? 0) + dt; else p.downT = 0;
+      // Going down (quickly) or getting up again (slower).
+      const down = (p.down > 0 || p.act === 'tackled') && !after?.celebrate?.has(p.id);
+      if (down && v.fallK === 0) v.fallHow = fallOf(p);
+      v.fallK = Math.max(0, Math.min(1, v.fallK + (down ? dt / 0.45 : -dt / 0.8)));
       v.want = action(p, play, after);
       v.want.carry = carrying(p, play, after);
+      v.kickU = after ? 0 : kickPhase(p, play);
+      v.kickPunt = p.job?.job === 'punter';
+      nudge(v, p, play, dt);
       v.phase += dt;
     }
     for (const v of all) if (!seen.has(v)) v.bot.group.visible = false;
+    keepApart(seen);
+    clearOfFallen(seen);
 
     // Pose: the focus every frame; the rest by turns, those that changed clip first.
     const must = new Set([...focus.map((id) => play.byId.get(id)), catcher].filter(Boolean).map(viewOf));
     const list = [...seen];
     let budget = BUDGET;
-    for (const v of list) if (must.has(v) || v.want.carry || v.want.clip !== v.clip || (v.want.carry ?? null) !== v.carry) pose(v, time, play);
+    for (const v of list) if (must.has(v) || (v.want.carry && v.want.carry !== 'block') || v.kickU > 0 || v.want.kneel > 0 || (v.fallK > 0 && v.fallK < 1) || v.fallK !== v.posedFall || v.want.clip !== v.clip || (v.want.carry ?? null) !== v.carry) pose(v, time, play);
     for (let i = 0; i < list.length && budget > 0; i++) {
       const v = list[(turn + i) % list.length];
       if (v.posedAt === time) continue;
@@ -172,12 +192,23 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     const w = v.want;
     if (w.style !== v.style || w.stance !== v.stanceName || !v.styled) {
       // (The arms that hold the ball are posed over the clip's, in the engine's own pose.)
-      v.bot.setStyle({ attack: w.style ?? 'cross', stance: w.stance ?? 'boxing', heavy: v.build === 'heavy' ? 0.4 : 0, after: (k) => { if (v.carry) carryPose(k, v.carry, v.ballAt, v.mem); } });
+      v.bot.setStyle({ attack: w.style ?? 'cross', stance: w.stance ?? 'boxing', heavy: v.build === 'heavy' ? 0.4 : 0, after: (k) => { fall(k, v.fallHow, v.fallK); kneel(k, v.want?.kneel ?? 0); kick(k, v.kickU, v.kickPunt); if (v.carry) carryPose(k, v.carry, v.ballAt, v.mem); } });
       v.style = w.style; v.stanceName = w.stance; v.styled = true;
     }
     v.carry = w.carry ?? null;
     // Where the ball is in his own space, for the hands that go to it.
     if (v.carry === 'snap') v.ballAt = SNAP;
+    else if (v.carry === 'block') {
+      // Whom he is locked with: his hands go to that man's chest.
+      const p = play.players.find((x) => viewOf(x) === v), e = p?.eng, o = e && (e.b === p ? e.d : e.b);
+      const ov = o && viewOf(o);
+      if (ov) {
+        v.bot.group.updateMatrixWorld();
+        inv.copy(v.bot.group.matrixWorld).invert();
+        fa.copy(ov.bot.group.position).setY(1.3).applyMatrix4(inv);
+        v.ballAt = { shove: w.shove ?? 0, at: [fa.x, fa.y, fa.z] };
+      } else v.ballAt = { shove: w.shove ?? 0, at: null };
+    }
     else if (v.carry === 'catch') {
       const b = play.ball;
       v.bot.group.updateMatrixWorld();
@@ -186,7 +217,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       v.ballAt = [fa.x, fa.y, fa.z];
     } else v.ballAt = null;
     // The hand on the ball closed round it; the other left to the clip.
-    const hands = { tuck: 'R', tuckL: 'L', ready: 'both', secure: 'both', catch: 'both', throw: 'R', snap: 'R', pocket: 'both' }[v.carry] ?? null;
+    const hands = { tuck: 'R', tuckL: 'L', ready: 'both', secure: 'both', catch: 'both', throw: 'R', snap: 'R', pocket: 'both', hold: 'L', block: 'both' }[v.carry] ?? null;
     const key = hands && `${v.carry}:${hands}`;
     if (key !== v.hands) {
       v.bot.hands('relaxed', { hand: 'both' });
@@ -196,6 +227,90 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     v.clip = w.clip;
     v.bot.pose({ clip: w.clip, t: w.t ?? 0, time: v.phase + v.seed, speed: w.speed ?? 1, dance: w.dance, stance: w.stance });
     v.posedAt = time;
+    v.posedFall = v.fallK;
+  }
+
+  /**
+   * The kicker's last steps, for the eye: brought onto the ball so his foot meets it (the sim has him kick from a
+   * little behind it), and eased back to where the sim has him after. Applied to his robot's position.
+   */
+  const tmp = new GFX.Vector3();
+  function nudge(v, p, play, dt) {
+    let tx = 0, tz = 0;
+    const j = p.job?.job, b = play.ball;
+    if (v.kickU > 0 && v.kickU <= CONTACT && (j === 'kickoff' || j === 'kicker')) {
+      // Where the ball is: on its tee, or in the holder's hands.
+      let bx, bz;
+      if (j === 'kickoff') [bx, , bz] = toWorld(b.x, b.y);
+      else {
+        const h = b.carrier && holding(b.carrier);
+        if (!h) return ease(v, 0, 0, dt);
+        bx = h.at.x; bz = h.at.z;
+      }
+      // His hips a step behind it and a little to its left, so the right foot comes through it.
+      const yaw = Math.PI - p.face, fx = Math.sin(yaw), fz = Math.cos(yaw);
+      const want = [bx - fx * 0.3 + fz * 0.13, bz - fz * 0.3 - fx * 0.13];
+      const g = v.bot.group.position, k = v.kickU / CONTACT;
+      tx = (want[0] - g.x) * k; tz = (want[1] - g.z) * k;
+      v.nx = tx; v.nz = tz;
+    } else ease(v, 0, 0, dt);
+    v.bot.group.position.x += v.nx; v.bot.group.position.z += v.nz;
+  }
+  function ease(v, x, z, dt) { const k = 1 - Math.exp(-dt / 0.2); v.nx += (x - v.nx) * k; v.nz += (z - v.nz) * k; }
+
+  /** Where player `p`'s robot has the ball of his right foot, in the world (a Vector3, reused). */
+  function footOf(p) {
+    const v = viewOf(p);
+    if (!v) return null;
+    v.bot.group.updateMatrixWorld();
+    return tmp.set(...v.bot.point('footR', [-0.1246, 0.0292, 0.1576])).applyMatrix4(v.bot.group.matrixWorld);
+  }
+
+  /**
+   * Nobody stands in anybody: the sim lets two men locked in a block come right together, so on screen any two on
+   * their feet are kept a body apart (a heavy one, a little more), each moved half the difference. At that distance a
+   * blocker's hands land on the other's chest.
+   */
+  function keepApart(seen) {
+    const up = [...seen].filter((v) => v.fallK < 0.3);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let i = 0; i < up.length; i++) for (let j = i + 1; j < up.length; j++) {
+        const A = up[i].bot.group.position, B = up[j].bot.group.position;
+        const min = 0.6 + (up[i].build === 'heavy' ? 0.05 : 0) + (up[j].build === 'heavy' ? 0.05 : 0);
+        let dx = B.x - A.x, dz = B.z - A.z;
+        const d = Math.hypot(dx, dz);
+        if (d >= min) continue;
+        if (d < 1e-4) { dx = 1; dz = 0; } else { dx /= d; dz /= d; }
+        const push = (min - d) / 2;
+        A.x -= dx * push; A.z -= dz * push; B.x += dx * push; B.z += dz * push;
+      }
+    }
+  }
+
+  /**
+   * Nobody stands in a man lying on the ground: the sim knows each player as a circle where his feet are, so a robot
+   * on his feet over one lying down (stretched out over two meters of turf) is moved, for the eye only, just off him.
+   */
+  function clearOfFallen(seen) {
+    const lying = [...seen].filter((v) => v.fallK > 0.3);
+    if (!lying.length) return;
+    for (const v of seen) {
+      if (v.fallK > 0.3) continue;
+      const g = v.bot.group.position;
+      for (const l of lying) {
+        // His body: a line from his feet to past his head, along the way he fell.
+        const lp = l.bot.group.position, yaw = l.bot.group.rotation.y, sgn = l.fallHow === 'back' ? -1 : 1;
+        const fx = Math.sin(yaw) * sgn, fz = Math.cos(yaw) * sgn, len = 1.9 * l.fallK;
+        const dx = g.x - lp.x, dz = g.z - lp.z;
+        const along = Math.max(0, Math.min(len, dx * fx + dz * fz));
+        const px = lp.x + fx * along, pz = lp.z + fz * along;
+        let ox = g.x - px, oz = g.z - pz;
+        const d = Math.hypot(ox, oz), clear = 0.5;
+        if (d >= clear) continue;
+        if (d < 1e-3) { ox = -fz; oz = fx; } else { ox /= d; oz /= d; }
+        g.x = px + ox * clear; g.z = pz + oz * clear;
+      }
+    }
   }
 
   /**
@@ -209,6 +324,11 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     if (!f) return null;
     v.bot.group.updateMatrixWorld();
     const M = v.bot.group.matrixWorld;
+    // A punter lets it go as his leg swings through: it drops from his hands onto the foot.
+    if (v.kickPunt && v.carry === 'ready' && v.kickU > 0.25) {
+      const s = Math.min(1, (v.kickU - 0.25) / (CONTACT - 0.25)), foot = v.bot.point('footR', [-0.1246, 0.0292, 0.1576]);
+      f.at = f.at.map((a, i) => a + (foot[i] + (i === 1 ? 0.12 : 0) - a) * s * s);
+    }
     fa.set(...f.at).applyMatrix4(M);
     fb.set(...f.axis).transformDirection(M);
     fc.set(...f.up).transformDirection(M);
@@ -218,5 +338,5 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   /** Stands everyone still in a pose (the menus behind). */
   function hide() { for (const v of all) v.bot.group.visible = false; ring.visible = false; }
 
-  return { O, D, all, dress, sync, hide, viewOf, holding, get catcher() { return catcher; } };
+  return { O, D, all, dress, sync, hide, viewOf, holding, footOf, get catcher() { return catcher; } };
 }
