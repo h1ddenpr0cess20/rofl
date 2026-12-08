@@ -40,9 +40,9 @@ export function callOffense(g, rnd = Math.random) {
   if (g.next === 'pat') return offensePlay(goForTwo(g, team) ? pickTwo(rnd) : 'field-goal');
 
   // Run out the clock: ahead, late, and the other team can't get it back.
-  const canKneelOut = secondHalf && lead > 0 && game <= (5 - down) * 40 - g.timeouts[1 - team] * 38 && down <= 4;
+  const canKneelOut = secondHalf && lead > 0 && game <= (5 - down) * 40 - g.timeouts[1 - team] * 38 && (down < 4 || game <= 5);
   if (canKneelOut && g.period !== 'overtime') return offensePlay('kneel');
-  if (!secondHalf && half <= 30 && ytg > 70 && lead >= 0) return offensePlay('kneel');
+  if (!secondHalf && half <= 30 && ytg > 70 && lead >= 0 && down < 4) return offensePlay('kneel');
 
   // The end of a half: a field goal on the last play if it is in range, a hail mary if not.
   const lastPlay = lateInHalf(g) && half <= 7;

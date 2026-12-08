@@ -1,0 +1,432 @@
+/**
+ * A game as it is played: the rules (rules.js) between plays, the play (sim/play.js) during them, and everything the
+ * player sees and does in between: calling the play, the snap, the kick meter, the live play under his control, the
+ * whistle, the banner, the scorebug, the camera, the sounds. The computer calls the other side (sim/coach.js). Behind
+ * the menus the computer plays itself (`demo`).
+ *
+ * Phases: 'idle' (nothing), 'call' (the play-call screen), 'presnap' (lined up), 'kick' (the meter), 'live', 'after'
+ * (the whistle has gone), 'break' (a quarter ends, a timeout, the two-minute warning), 'over' (the final).
+ */
+import { createPlay } from './sim/play.js';
+import { playOptions } from './sim/game.js';
+import { callOffense, callDefense, wantsTimeout } from './sim/coach.js';
+import { createMatch, applyResult, beforeSnap, callTimeout, downText, clockText, quarterText, yardsToGoal } from './rules.js';
+import { OFFENSE_PLAYS, DEFENSE_PLAYS, SPECIAL_PLAYS, offensePlay, routeOf } from './playbook.js';
+import { DIFFICULTY } from './sim/difficulty.js';
+import { spotName, FIELD } from './field.js';
+import { finishFor } from './progress.js';
+
+const AFTER = 1.7; // seconds of the whistle before the next play
+const THROW_KEYS = { south: 'X', t1: 'X', east: 'Y', t2: 'Y', west: 'Z', t3: 'Z', north: 'RB', t4: 'RB' };
+export const RECEIVER_KEYS = Object.freeze({ X: '1', Y: '2', Z: '3', RB: '4' });
+
+export function createGame(ctx) {
+  const { squad, ballView, stadium, director, sfx, ui, input } = ctx;
+  const G = {
+    phase: 'idle', g: null, play: null, opts: null, calls: null, user: null, mode: 'demo', season: null,
+    t: 0, seenEvents: 0, banner: null, after: null, meter: null, cheer: 0, onFinal: null, cpuSnapAt: 0, paused: false,
+  };
+
+  const userTeam = () => G.user;
+  const teamOf = (i) => G.g.teams[i];
+  const facing = () => {
+    const g = G.g;
+    if (G.user !== null) return g.dirOf[G.user];
+    return G.opts ? (G.opts.kind === 'kickoff' ? G.opts.dir : G.opts.dir) : g.dirOf[g.possession];
+  };
+
+  /** Starts a game. `teams` [home, away]; `user` the index of the player's team, or null for the computer on both. */
+  function start({ teams, user = null, mode = 'exhibition', playoff = false, season = null }) {
+    const s = ctx.save.data.settings;
+    G.g = createMatch({ teams, user, quarter: mode === 'demo' ? 3 : s.quarter, playoff });
+    G.user = user; G.mode = mode; G.season = season;
+    G.diff = user === null ? undefined : DIFFICULTY[s.difficulty];
+    G.paused = false;
+    ballView.show(true);
+    stadium.paint(teams[0], teams[1]);
+    stadium.setCrowd(teams[0], teams[1]);
+    ui.hud(true);
+    director.mode = 'field';
+    nextPlay();
+    director.cut();
+  }
+
+  // ——— between plays
+  function nextPlay() {
+    const g = G.g;
+    if (g.over) return final();
+    // The computer's timeouts.
+    for (const team of [0, 1]) {
+      if (team === G.user) continue;
+      if (wantsTimeout(g, team) && callTimeout(g, team)) return pauseFor(`Timeout, ${teamOf(team).name}`, 1.4);
+    }
+    const q = g.quarter;
+    const go = beforeSnap(g);
+    if (go === 'warning') return pauseFor('Two-minute warning', 1.6);
+    if (!go) {
+      if (g.over) return final();
+      const text = q === 2 && g.quarter === 3 ? 'Halftime' : g.period === 'overtime' && q === 4 ? 'Overtime! Next score wins' : `End of the ${quarterText({ ...g, quarter: q, period: 'regulation' })} quarter`;
+      return pauseFor(text, 2.2);
+    }
+    hudUpdate();
+    if (g.next === 'kickoff') return setup(null, null);
+    const off = g.possession;
+    // The calls: the computer's side now; the player's on the call screen.
+    const cpuOff = off !== G.user, cpuDef = 1 - off !== G.user;
+    const offCall = cpuOff ? callOffense(g) : null;
+    const defCall = cpuDef ? callDefense(g) : null;
+    if (G.user === null) return setup(offCall, defCall);
+    G.phase = 'call';
+    G.calls = { off: offCall, def: defCall };
+    const side = off === G.user ? 'offense' : 'defense';
+    ui.showCall({
+      side, pat: g.next === 'pat', situation: situation(),
+      offense: OFFENSE_PLAYS, defense: DEFENSE_PLAYS, special: specialsFor(),
+      receivers: RECEIVER_KEYS,
+      timeouts: g.timeouts[G.user],
+      onTimeout: () => { if (callTimeout(g, G.user)) { sfx.whistle(); hudUpdate(); ui.banner(`Timeout, ${teamOf(G.user).name}`, 'info'); } },
+      onPick: (play) => {
+        ui.hideCall();
+        if (side === 'offense') setup(play, G.calls.def);
+        else setup(G.calls.off, play);
+      },
+    });
+  }
+
+  /** The special plays the player may call now. */
+  function specialsFor() {
+    const g = G.g;
+    if (g.next === 'pat') return [{ ...offensePlay('field-goal'), name: 'Extra Point', tip: 'Kick it through for one. Or call any play to go for two.' }];
+    return SPECIAL_PLAYS.filter((p) => p.id !== 'spike' || g.clock < 120);
+  }
+
+  function situation() {
+    const g = G.g, off = g.possession;
+    if (g.next === 'pat') return `${teamOf(off).name}: try after the touchdown`;
+    return `${downText(g)} at the ${spotName(g.los, g.dirOf[off])} · ${quarterText(g)} ${clockText(g.clock)}`;
+  }
+
+  function pauseFor(text, seconds) {
+    G.phase = 'break';
+    G.t = 0; G.breakFor = seconds;
+    ui.banner(text, 'info');
+    sfx.whistle();
+    hudUpdate();
+  }
+
+  /** Lines up the next play. */
+  function setup(offCall, defCall) {
+    const g = G.g;
+    const opts = playOptions(g, offCall, defCall, { diff: G.diff });
+    if (opts.kind === 'kickoff') { opts.offCall = null; opts.defCall = null; }
+    G.opts = opts;
+    G.play = createPlay(opts);
+    G.seenEvents = 0;
+    G.calls = { off: offCall, def: defCall };
+    dressUnits();
+    G.after = null;
+    G.t = 0;
+    G.phase = 'presnap';
+    G.cpuSnapAt = 1.1 + Math.random() * 0.8;
+    G.meter = null;
+    const userKicks = G.user !== null && G.user === opts.off && (opts.kind === 'kickoff' || opts.kind === 'punt' || opts.kind === 'fieldGoal');
+    if (userKicks) { G.phase = 'kick'; G.meter = { state: 'ready', power: 0, t: 0, aim: 0 }; }
+    ui.meter(G.meter);
+    stadium.lines(opts.kind === 'kickoff' ? null : opts.los, opts.kind === 'scrimmage' && g.next === 'scrimmage' ? g.firstAt : null);
+    director.mode = opts.kind === 'kickoff' || opts.kind === 'punt' || opts.kind === 'fieldGoal' ? 'kick' : 'field';
+    director.deep = 0;
+    director.defense = G.user !== null && opts.off !== G.user && opts.kind !== 'kickoff';
+    director.at(opts.ballX, opts.los, facing());
+    hudUpdate();
+    ui.hint(hintFor());
+    ui.touch(touchFor());
+  }
+
+  /** Dresses the units: O is whoever plays the standard robots (the offense; on a kickoff, the receiving team). */
+  function dressUnits() {
+    const opts = G.opts;
+    if (!opts) return;
+    const oTeam = opts.kind === 'kickoff' ? 1 - opts.off : opts.off;
+    const lo = ctx.save.data.loadout;
+    const finishOf = (i) => (i === G.user ? finishFor(teamOf(i), lo.uniform) : teamOf(i).finish);
+    squad.dress('O', teamOf(oTeam), finishOf(oTeam));
+    squad.dress('D', teamOf(1 - oTeam), finishOf(1 - oTeam));
+  }
+
+  function hintFor() {
+    const p = G.play, opts = G.opts;
+    if (G.user === null || !p) return '';
+    if (G.phase === 'kick') return G.meter.state === 'ready' ? 'Space / A: start the kick meter. Left and right aim.' : 'Space / A: kick!';
+    if (opts.off === G.user && opts.kind === 'scrimmage') return 'Space / A: hike';
+    if (opts.off !== G.user && opts.kind !== 'kickoff') return 'E / B: switch player. Space / A: dive or jump.';
+    return '';
+  }
+
+  /** The touch buttons for the moment: [{ name, label }]. */
+  function touchFor() {
+    const p = G.play;
+    if (G.user === null || !p) return [];
+    if (G.phase === 'kick') return [{ name: 'south', label: 'KICK' }];
+    if (G.phase === 'presnap' && G.opts.off === G.user && G.opts.kind === 'scrimmage') return [{ name: 'south', label: 'HIKE' }];
+    if (G.phase !== 'live') return [];
+    const c = p.ball.carrier, me = p.controlled;
+    if (me && c === me && me.pos === 'QB' && !p.ball.thrown && !p.flags.run && G.calls.off?.kind === 'pass') {
+      return ['X', 'Y', 'Z', 'RB'].filter((pos) => routeOf(G.calls.off, pos)).map((pos) => ({ name: `t${RECEIVER_KEYS[pos]}`, label: RECEIVER_KEYS[pos] }));
+    }
+    if (me && c === me) return [{ name: 'south', label: 'SPIN' }, { name: 'east', label: 'STIFF' }];
+    return [{ name: 'south', label: 'DIVE' }, { name: 'east', label: 'SWITCH' }];
+  }
+
+  // ——— the frame
+  function update(dt, time) {
+    const g = G.g;
+    if (!g || G.paused) { if (G.play) squad.sync(G.play, 0, time, {}); return; }
+    G.t += dt;
+    const controls = input.read();
+    const f = facing();
+    const move = [controls.move[0] * f, controls.move[1] * f];
+
+    switch (G.phase) {
+      case 'break':
+        if (G.t > G.breakFor) nextPlay();
+        break;
+      case 'call': {
+        // The play-call screen, from the keys or the pad: the focus moves once a push.
+        const [mx, my] = controls.move;
+        const dx = Math.abs(mx) > 0.5 ? Math.sign(mx) : 0, dy = Math.abs(my) > 0.5 ? -Math.sign(my) : 0;
+        const key = `${dx},${dy}`;
+        if (key !== G.navWas && (dx || dy)) ui.callNav(dx, dy);
+        G.navWas = key;
+        for (const b of controls.pressed) {
+          if (b === 'south') ui.callPick();
+          else if (b === 'east') ui.callTab(1);
+          else if (b === 'west') ui.callTab(-1);
+        }
+        break;
+      }
+      case 'kick': {
+        const m = G.meter;
+        m.aim = Math.max(-1, Math.min(1, m.aim + controls.move[0] * dt * 1.6));
+        if (m.state === 'swing') { m.t += dt; m.power = 1 - Math.abs(1 - ((m.t * 1.35) % 2)); }
+        for (const b of controls.pressed) {
+          if (b !== 'south') continue;
+          if (m.state === 'ready') { m.state = 'swing'; m.t = 0; sfx.click(); }
+          else if (m.state === 'swing') {
+            m.state = 'done';
+            G.opts.kickInput = { power: Math.max(0.05, m.power), aim: m.aim + (Math.random() - 0.5) * 0.12 };
+            G.phase = 'live';
+            ui.touch(touchFor());
+            ui.hint('');
+            setTimeout(() => ui.meter(null), 500);
+          }
+        }
+        ui.meter(m);
+        break;
+      }
+      case 'presnap': {
+        const userOff = G.user !== null && G.opts.off === G.user;
+        let hike = !userOff && G.t > G.cpuSnapAt;
+        if (G.opts.kind === 'kickoff' && G.t > 0.8) hike = true;
+        if (userOff && G.opts.kind !== 'scrimmage' && G.opts.kind !== 'kickoff' && G.t > 0.9) hike = true; // kneel, spike
+        for (const b of controls.pressed) {
+          if (b === 'south' && userOff) hike = true;
+          if (b === 'east' && !userOff && G.play.controlled) G.play.switchToNearest();
+        }
+        if (G.t > 0.4 && G.t - dt <= 0.4 && G.opts.kind === 'scrimmage') sfx.hut(0);
+        if (hike) {
+          if (G.opts.kind === 'scrimmage') sfx.hut(1);
+          G.phase = 'live'; G.t = 0;
+          ui.hint('');
+          ui.meter(null);
+        }
+        break;
+      }
+      case 'live': {
+        const p = G.play;
+        let action = null;
+        for (const b of controls.pressed) action = actionFor(b) ?? action;
+        p.step(dt, { move, sprint: controls.sprint, action });
+        events();
+        if (p.done) { G.phase = 'after'; G.t = 0; whistle(); }
+        ui.touch(touchFor());
+        break;
+      }
+      case 'after': {
+        G.play.step(dt, null);
+        events();
+        const long = G.after?.long ?? 0;
+        if (G.t > AFTER + long) finishPlay();
+        break;
+      }
+      default:
+    }
+
+    // The view.
+    const p = G.play;
+    if (p) {
+      const focus = [p.ball.carrier?.id, p.controlled?.id].filter(Boolean);
+      squad.sync(p, dt, time, { focus, after: G.after });
+      ballView.sync(p, dt);
+      follow(p, dt);
+      ui.markers(markersFor(p));
+    }
+    G.cheer = Math.max(0, G.cheer - dt * 0.35);
+    stadium.update(time, G.cheer);
+    sfx.update(dt);
+  }
+
+  /** What button `b` does now. */
+  function actionFor(b) {
+    const p = G.play, me = p.controlled, c = p.ball.carrier;
+    if (!me) return null;
+    if (c === me && me.pos === 'QB' && !p.ball.thrown && !p.flags.run && G.calls.off?.kind === 'pass') {
+      const to = THROW_KEYS[b];
+      return to && routeOf(G.calls.off, to) ? { type: 'throw', to } : null;
+    }
+    if (b.startsWith('t')) return null;
+    if (c === me) return b === 'east' ? { type: 'stiff' } : { type: 'spin' };
+    if (b === 'east' || b === 'north') return { type: 'switch' };
+    return { type: 'dive' };
+  }
+
+  /** The camera, after the ball. */
+  function follow(p, dt) {
+    const b = p.ball;
+    let x = b.x, y = b.y;
+    if (b.mode === 'air' && b.air) {
+      const u = Math.min(1, b.air.t / b.air.T);
+      // Lead toward where it lands.
+      x = b.x * (1 - u * 0.4) + b.air.x1 * u * 0.4; y = b.y * (1 - u * 0.5) + b.air.y1 * u * 0.5;
+      const long = Math.abs(b.air.y1 - b.air.y0);
+      director.deep += ((long > 18 ? 1 : 0) - director.deep) * Math.min(1, dt * 1.5);
+    } else director.deep += (0 - director.deep) * Math.min(1, dt * 0.8);
+    if (G.phase === 'presnap' || G.phase === 'call' || G.phase === 'kick') { x = G.opts.ballX; y = G.opts.los; }
+    if (director.mode === 'kick' && (b.mode === 'held' && b.carrier && p.t > 1.5)) director.mode = 'field';
+    director.at(x, y, facing());
+  }
+
+  /** Markers over heads: the player's man (a ring), and, with the quarterback in his hands, the receivers' keys. */
+  function markersFor(p) {
+    const out = [];
+    const me = p.controlled;
+    if (G.user === null) return out;
+    if (me && G.phase !== 'after') out.push({ id: me.id, x: me.x, y: me.y, kind: 'me', turbo: p.turbo });
+    const c = p.ball.carrier;
+    if (me && c === me && me.pos === 'QB' && !p.ball.thrown && !p.flags.run && G.calls.off?.kind === 'pass' && (G.phase === 'live' || G.phase === 'presnap')) {
+      for (const pos of ['X', 'Y', 'Z', 'RB']) {
+        if (!routeOf(G.calls.off, pos)) continue;
+        const r = p.P(p.off, pos);
+        if (r) out.push({ id: r.id, x: r.x, y: r.y, kind: 'target', label: RECEIVER_KEYS[pos] });
+      }
+    }
+    return out;
+  }
+
+  /** The play's new events: sounds, the crowd, a banner. */
+  function events() {
+    const p = G.play;
+    for (; G.seenEvents < p.events.length; G.seenEvents++) {
+      const e = p.events[G.seenEvents];
+      switch (e.type) {
+        case 'snap': sfx.snap(); break;
+        case 'throw': sfx.throw(); break;
+        case 'catch': sfx.catch(); G.cheer = Math.max(G.cheer, 0.3); sfx.roar(0.2); break;
+        case 'interception': sfx.catch(); ui.banner('INTERCEPTED!', 'big'); G.cheer = 1; sfx.roar(0.9); shake(0.05); break;
+        case 'incomplete': sfx.drop(); break;
+        case 'pop': sfx.clank(0.7); break;
+        case 'tackle': sfx.clank(1); shake(0.04); break;
+        case 'sack': ui.banner('SACK!', 'big'); sfx.roar(0.6); G.cheer = 0.7; break;
+        case 'fumble': ui.banner('FUMBLE!', 'big'); sfx.roar(0.7); break;
+        case 'kick': sfx.kick(); break;
+        case 'broken': sfx.roar(0.3); break;
+        case 'touchdown': sfx.horn(); sfx.roar(1.2); G.cheer = 1; shake(0.06); break;
+        case 'fgGood': sfx.horn(); sfx.roar(0.8); G.cheer = 0.8; break;
+        case 'fgMiss': sfx.bad(); break;
+        default:
+      }
+    }
+  }
+  const shake = (k) => { ctx.stage.shake = Math.max(ctx.stage.shake, k); };
+
+  function whistle() {
+    const p = G.play, r = p.result;
+    sfx.whistle();
+    G.after = { long: 0 };
+    if (r.kind === 'touchdown') {
+      // The scorer's team dances; the camera comes down close.
+      const team = r.team;
+      const lo = ctx.save.data.loadout;
+      const dance = team === G.user ? lo.dance : ['robot', 'bounce', 'disco'][Math.floor(Math.random() * 3)];
+      const near = p.players.filter((q) => q.team === team).sort((a, b) => Math.hypot(a.x - p.ball.x, a.y - p.ball.y) - Math.hypot(b.x - p.ball.x, b.y - p.ball.y)).slice(0, 3);
+      G.after = { long: 1.6, celebrate: new Set(near.map((q) => q.id)), dance };
+      director.close = [p.ball.x, p.ball.y];
+      director.mode = 'close';
+      director.facing = p.ball.y > 50 ? 1 : -1;
+    }
+  }
+
+  function finishPlay() {
+    const g = G.g;
+    const p = G.play;
+    const wasNext = g.next;
+    const before = { off: g.possession, down: g.down, score: [...g.score] };
+    const out = applyResult(g, p.result, p.kind === 'kickoff' ? null : G.calls.off);
+    director.mode = 'field';
+    const kind = out.scored?.how;
+    if (kind === 'TD') ui.banner('TOUCHDOWN!', 'big');
+    else if (kind === 'FG') ui.banner('FIELD GOAL IS GOOD!', 'big');
+    else if (kind === 'Safety') ui.banner('SAFETY!', 'big');
+    else if (kind === 'PAT' || kind === '2PT') ui.banner(out.text, 'info');
+    else if (out.text) ui.banner(out.text, out.big && out.text.length <= 18 ? 'big' : 'info');
+    if (out.text.includes('First down')) { sfx.charge(); G.cheer = Math.max(G.cheer, 0.4); }
+    if (g.down === 3 && g.next === 'scrimmage' && wasNext === 'scrimmage' && before.down !== 3) sfx.roar(0.25);
+    ui.ticker(out.text);
+    hudUpdate();
+    // Give the banner its moment, then the next play.
+    G.phase = 'break'; G.t = 0; G.breakFor = out.scored ? 1.3 : 0.25;
+  }
+
+  function hudUpdate() {
+    const g = G.g;
+    if (!g) return;
+    const home = teamOf(0), away = teamOf(1);
+    const flag = g.next === 'pat' ? 'Try' : g.next === 'kickoff' ? 'Kickoff' : `${downText(g)} · ${spotName(g.los, g.dirOf[g.possession])}`;
+    ui.scorebug({ home, away, score: g.score, quarter: quarterText(g), clock: clockText(g.clock), down: flag, ball: g.possession, timeouts: g.timeouts, user: G.user });
+    stadium.scoreboard({ home, away, score: g.score, quarter: quarterText(g), clock: clockText(g.clock), down: flag, ball: g.possession });
+  }
+
+  function final() {
+    const g = G.g;
+    G.phase = 'over';
+    stadium.lines(null, null);
+    ui.hud(false);
+    ui.touch([]);
+    ui.markers([]);
+    if (G.user === null) { // the demo plays again
+      G.onFinal?.(g);
+      return;
+    }
+    const won = g.score[G.user] > g.score[1 - G.user];
+    sfx.final(won);
+    G.cheer = 1;
+    G.onFinal?.(g);
+  }
+
+  return {
+    G, start, update,
+    get phase() { return G.phase; },
+    get match() { return G.g; },
+    /** Stops the game where it is (the menus over it). */
+    pause(on) { G.paused = on; },
+    quit() { G.g = null; G.play = null; G.phase = 'idle'; squad.hide(); ballView.show(false); stadium.lines(null, null); ui.hud(false); ui.touch([]); ui.markers([]); ui.hideCall(); ui.meter(null); },
+    timeout() {
+      const g = G.g;
+      if (!g || G.user === null || G.phase === 'live' || G.phase === 'after' || g.over) return;
+      if (callTimeout(g, G.user)) { sfx.whistle(); hudUpdate(); ui.banner(`Timeout, ${teamOf(G.user).name}`, 'info'); }
+    },
+    set onFinal(fn) { G.onFinal = fn; },
+    redress: () => { if (G.g) dressUnits(); },
+    yardsToGoal: () => (G.g ? yardsToGoal(G.g) : 0),
+    FIELD,
+  };
+}
