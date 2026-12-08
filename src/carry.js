@@ -9,6 +9,7 @@
  *   snap   the center's hand on it, on the ground
  *   catch  (not yet his) the hands out to meet it; secure, both hands on it just after
  *   pocket (not yet his) the back's arms open for the handoff
+ *   toss   (no longer his) the quarterback's arms following a pitch out toward the back
  *   block  (no ball at all) a lineman's hands on the man he is blocking
  *
  * `pose` runs inside the engine's pose (its `after` hook), `frame` after it, from the bones where they are.
@@ -23,6 +24,7 @@ export const HANDS = {
   ready: { curl: [0.32, 0.4, 0.25], thumb: 0.3, spread: 0.35 },
   secure: { curl: [0.4, 0.5, 0.3], thumb: 0.4, spread: 0.3 },
   catch: { curl: [0.12, 0.15, 0.1], thumb: 0.15, spread: 0.55 },
+  toss: { curl: [0.08, 0.1, 0.08], thumb: 0.1, spread: 0.45 },
   snap: { curl: [0.3, 0.4, 0.25], thumb: 0.3, spread: 0.4 },
   pocket: { curl: [0.15, 0.2, 0.12], thumb: 0.2, spread: 0.2 },
   hold: { curl: [0.1, 0.15, 0.1], thumb: 0.1, spread: 0.3 },
@@ -71,8 +73,15 @@ export function pose(k, how, ball = null, mem = {}) {
     solve('L', { point: HAND.L.center, to: C.at([-0.06, 1.04, 0.26]), dirs: [[HAND.L.palm, up, 0.02], [HAND.L.along, across.map((v) => -v), 0.012]] });
     return;
   }
-  if (how === 'catch' && ball) {
-    // The hands out to the ball, open, a ball's width apart, palms to it: as far as the arms go toward it.
+  if (how === 'toss' && ball) {
+    // A pitch goes out to the side or behind him: he pivots toward the back, the hips and then the body turning, so
+    // that the arms follow the ball out rather than reaching away from it.
+    const turn = Math.max(-2, Math.min(2, Math.atan2(ball[0], ball[2])));
+    k.turn('hips', 0, turn * 0.55, 0); k.turn('spine', 0, turn * 0.25, 0); k.turn('chest', 0, turn * 0.2, 0);
+  }
+  if ((how === 'catch' || how === 'toss') && ball) {
+    // The hands out to the ball, open, a ball's width apart, palms to it: as far as the arms go toward it. (A toss: the
+    // same, following the ball out toward the man it was pitched to.)
     k.compute();
     const C = chestOf(k), chest = C.at([0, 1.3, 0.05]);
     let d = sub(ball, chest);

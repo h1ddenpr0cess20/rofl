@@ -94,6 +94,8 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   function carrying(p, play, after) {
     const b = play.ball;
     if (after?.celebrate?.has(p.id)) return null;
+    // The quarterback who has just pitched it: both arms following it out toward the back.
+    if (b.mode === 'air' && b.air?.kind === 'pitch' && b.air.passer === p && b.air.t < 0.35) return 'toss';
     // Reaching for a ball on its way to him: the last moments of its flight.
     if (b.mode === 'air' && b.air && catcher === p && b.air.T - b.air.t < 0.42) return 'catch';
     // A defender on the spot where a pass comes down goes up for it too.
@@ -220,9 +222,18 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       inv.copy(v.bot.group.matrixWorld).invert();
       fa.set(...toWorld(b.x, b.y, b.h * YD)).applyMatrix4(inv);
       v.ballAt = [fa.x, fa.y, fa.z];
+    } else if (v.carry === 'toss') {
+      // Toward the back's waist, the arms going out from the chest in the first moment after the ball leaves them.
+      const a = play.ball.air, to = a.target;
+      v.bot.group.updateMatrixWorld();
+      inv.copy(v.bot.group.matrixWorld).invert();
+      fa.set(...toWorld(to.x, to.y)).setY(1.0).applyMatrix4(inv);
+      const cx = 0, cy = 1.3, cz = 0.05, dx = fa.x - cx, dy = fa.y - cy, dz = fa.z - cz, n = Math.hypot(dx, dy, dz) || 1;
+      const out = 0.3 + 1.2 * Math.min(1, a.t / 0.12);
+      v.ballAt = [cx + dx / n * out, cy + dy / n * out, cz + dz / n * out];
     } else v.ballAt = null;
     // The hand on the ball closed round it; the other left to the clip.
-    const hands = { tuck: 'R', tuckL: 'L', ready: 'both', secure: 'both', catch: 'both', throw: 'R', snap: 'R', pocket: 'both', hold: 'L', block: 'both' }[v.carry] ?? null;
+    const hands = { tuck: 'R', tuckL: 'L', ready: 'both', secure: 'both', catch: 'both', toss: 'both', throw: 'R', snap: 'R', pocket: 'both', hold: 'L', block: 'both' }[v.carry] ?? null;
     const key = hands && `${v.carry}:${hands}`;
     if (key !== v.hands) {
       v.bot.hands('relaxed', { hand: 'both' });
