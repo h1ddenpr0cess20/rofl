@@ -210,3 +210,5 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
   .mitem { padding: 7px 14px; }
   .mitem b { font-size: 15px; }
 }
+
+.armed { border-color: #ff5a4a !important; box-shadow: 0 0 0 2px rgba(255,90,74,.35); }

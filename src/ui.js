@@ -29,6 +29,7 @@ export function createUI(root, { save, handlers: h, project }) {
   const topbar = el('div', { class: 'topbar' }, muteBtn, pauseBtn);
 
   const banner = el('div', { class: 'banner' });
+  let bannerTimer = 0;
   const ticker = el('div', { class: 'ticker' });
   const hint = el('div', { class: 'hint', hidden: true });
   const toasts = el('div', { class: 'toasts' });
@@ -57,6 +58,21 @@ export function createUI(root, { save, handlers: h, project }) {
   const callEl = el('div', { class: 'call', hidden: true });
   const call = { opts: null, tab: null, focus: 0, cards: [] };
 
+  /**
+   * A button that asks before it acts: the first press turns it into the question (`ask`), a second within three
+   * seconds does it. `part`: a selector for the label inside the button to change, if not the button itself.
+   */
+  function sure(ask, fn, part = null) {
+    return (e) => {
+      const b = e.currentTarget, label = part ? b.querySelector(part) : b;
+      if (b.dataset.armed) { clearTimeout(+b.dataset.armed); fn(); return; }
+      h.onClick?.();
+      const was = label.textContent;
+      label.textContent = ask; b.classList.add('armed');
+      b.dataset.armed = String(setTimeout(() => { delete b.dataset.armed; label.textContent = was; b.classList.remove('armed'); }, 3000));
+    };
+  }
+
   // ——— the menus (title, teams, season, locker, stats, settings, help, pause, final)
   const screen = el('div', { class: 'screen', hidden: true });
   const pending = {};
@@ -69,7 +85,8 @@ export function createUI(root, { save, handlers: h, project }) {
     nav.page = page; nav.args = args;
     for (const k in pending) delete pending[k];
     screen.hidden = !page;
-    if (page) render();
+    // A page over the game: the last banner goes, so it doesn't show through.
+    if (page) { clearTimeout(bannerTimer); banner.classList.remove('show'); render(); }
     h.onPage?.(page, args);
   }
   function render() {
@@ -157,7 +174,7 @@ export function createUI(root, { save, handlers: h, project }) {
       el('div', { class: 'scroll body' }, status, playoffs ? el('h3', {}, 'Playoffs') : null, playoffs,
         el('h3', {}, 'Standings'), table, el('p', { class: 'dim' }, 'The top four make the playoffs: 1 v 4, 2 v 3, then the Gear Bowl.'),
         lastWeek.length ? el('h3', {}, 'Last week') : null, results,
-        el('div', { class: 'row' }, el('span', {}, 'Start over'), el('button', { class: 'pill danger', onClick: () => { if (confirm('Abandon this season?')) { S().season = null; save.save(); go('teams', { mode: 'season' }); } } }, 'New season'))));
+        el('div', { class: 'row' }, el('span', {}, 'Start over'), el('button', { class: 'pill danger', onClick: sure('Sure? Click again', () => { S().season = null; save.save(); go('teams', { mode: 'season' }); }) }, 'New season'))));
   }
 
   // ——— the locker
@@ -254,7 +271,7 @@ export function createUI(root, { save, handlers: h, project }) {
         el('div', { class: 'row' }, el('span', {}, 'Camera'), seg('camera', [['broadcast', 'Broadcast'], ['high', 'High'], ['tight', 'Tight']])),
         range('music', 'Music'), range('sfx', 'Effects'),
         check('hints', 'Hints', 'What the buttons do, at the bottom'),
-        el('div', { class: 'row' }, el('span', {}, 'Reset progress', el('small', {}, 'Your numbers, the locker and the season')), el('button', { class: 'pill danger', onClick: () => { if (confirm('Reset all progress?')) { h.onReset(); render(); } } }, 'Reset'))));
+        el('div', { class: 'row' }, el('span', {}, 'Reset progress', el('small', {}, 'Your numbers, the locker and the season')), el('button', { class: 'pill danger', onClick: sure('Sure? Click again', () => { h.onReset(); render(); }) }, 'Reset'))));
   }
 
   function helpPage() {
@@ -283,10 +300,11 @@ export function createUI(root, { save, handlers: h, project }) {
         item('Timeout', () => { h.onTimeout(); h.onResume(); }),
         item('Settings', () => go('settings', { from: 'pause' })),
         item('How to Play', () => go('help', { from: 'pause' })),
-        item('Quit game', () => { if (confirm('Quit this game? It will not count.')) h.onQuit(); })));
+        el('button', { class: 'mitem', onClick: sure('Quit? It won\'t count. Again to quit', () => h.onQuit(), 'b') }, el('b', {}, 'Quit game'))));
   }
 
   function finalPage({ g, user, fresh = [], seasonNote = null }) {
+    const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
     const [home, away] = g.teams;
     const line = (t, i) => el('div', { class: `fteam${g.winner === i ? ' won' : ''}`, style: `--c1:${t.colors[0]}` }, el('span', {}, t.abbr), el('b', {}, String(g.score[i])));
     const B = g.box;
@@ -296,8 +314,8 @@ export function createUI(root, { save, handlers: h, project }) {
       const r = top(B[i], 'rush'), c = top(B[i], 'rec');
       return el('div', { class: 'leaders' }, el('b', {}, g.teams[i].abbr),
         el('span', {}, `QB ${B[i].passCmp}/${B[i].passAtt}, ${B[i].passYds} yds, ${B[i].passTD} TD${B[i].ints ? `, ${B[i].ints} INT` : ''}`),
-        r ? el('span', {}, `${r[0]} ${r[1].n} carries, ${r[1].yds} yds${r[1].td ? `, ${r[1].td} TD` : ''}`) : null,
-        c ? el('span', {}, `${c[0]} ${c[1].n} catches, ${c[1].yds} yds${c[1].td ? `, ${c[1].td} TD` : ''}`) : null);
+        r ? el('span', {}, `${r[0]} ${count(r[1].n, 'carry', 'carries')}, ${r[1].yds} yds${r[1].td ? `, ${r[1].td} TD` : ''}`) : null,
+        c ? el('span', {}, `${c[0]} ${count(c[1].n, 'catch', 'catches')}, ${c[1].yds} yds${c[1].td ? `, ${c[1].td} TD` : ''}`) : null);
     });
     const result = user === null ? 'Final' : g.winner === user ? 'You win!' : g.winner === null ? 'A tie' : 'You lose';
     return el('div', { class: 'page final' },
@@ -306,7 +324,7 @@ export function createUI(root, { save, handlers: h, project }) {
       el('div', { class: 'scroll body' },
         el('table', { class: 'box' },
           el('tr', {}, el('td', {}, away.abbr), el('th', {}, ''), el('td', {}, home.abbr)),
-          row('Total yards', (b) => String(b.yards)), row('Passing', (b) => `${b.passCmp}/${b.passAtt}, ${b.passYds}`), row('Rushing', (b) => `${b.rushAtt}-${b.rushYds}`),
+          row('Total yards', (b) => String(b.yards)), row('Passing', (b) => `${b.passCmp}/${b.passAtt}, ${b.passYds}`), row('Rushing', (b) => `${b.rushAtt} for ${b.rushYds}`),
           row('First downs', (b) => String(b.firstDowns)), row('Turnovers', (b) => String(b.turnovers)), row('Sacks', (b) => String(b.sacks)),
           row('Field goals', (b) => `${b.fgMade}/${b.fgAtt}`), row('Time of possession', (b) => `${Math.floor(b.top / 60)}:${String(Math.round(b.top % 60)).padStart(2, '0')}`)),
         el('div', { class: 'lrow' }, leaders[1], leaders[0]),
@@ -360,7 +378,6 @@ export function createUI(root, { save, handlers: h, project }) {
   function pick(p) { h.onClick?.(); call.opts.onPick(p); }
 
   // ———————————————————— the in-game pieces
-  let bannerTimer = 0;
   const teamBlock = (t, pts, has, tos) => [
     el('i', { class: 'bcol', style: `background:${t.colors[0]}` }),
     el('span', { class: 'babbr' }, t.abbr, has ? el('i', { class: 'poss' }, '◆') : null),

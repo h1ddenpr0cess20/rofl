@@ -235,7 +235,7 @@ export function createPlay(o) {
     // Away from the line, in the open field, a block is a moment's shove.
     const open = Math.abs(d.y - los) > 4 || play.flags.caught || kind !== 'scrimmage';
     const jam = kind === 'punt' && !ball.kicked && Math.abs(d.y - los) < 6; // the gunner held up at the line
-    const base = jam ? 1.0 : open ? 0.55 : run ? 1.25 : 2.5;
+    const base = jam ? 1.0 : open ? 0.55 : run ? 1.25 : 2.0;
     const ratio = (b.a.str / d.a.str) ** 2;
     let hold = base * ratio * (0.55 + rnd() * 0.9);
     if (already) { hold *= 1.6; already.hold *= 1.4; }
@@ -674,7 +674,7 @@ export function createPlay(o) {
     else pocket(q, dt);
     if (isUser(q)) return;
     // Reading the play.
-    const start = offCall?.quick ? 0.8 : offCall?.screen ? 1.75 : offCall?.deep ? 2.3 : 1.45;
+    const start = offCall?.quick ? 0.9 : offCall?.screen ? 1.75 : offCall?.deep ? 2.4 : 1.7;
     if (play.t < start) return;
     const read = (offCall.read ?? ['X', 'Y', 'Z', 'RB']).map((pos) => P(off, pos)).filter((r) => r && r.job.job !== 'block' && !(r.job.job === 'check' && !r.released));
     const pressure = threats().filter((d) => !d.eng && dist(d, q) < 2.6).length > 0;

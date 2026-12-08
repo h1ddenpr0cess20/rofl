@@ -161,7 +161,7 @@ function showcase(tab) {
   const was = shown;
   shown = tab;
   if (!tab) {
-    if (was) { game.pause(false); game.redress(); director.mode = 'menu'; }
+    if (was) { game.pause(false); game.redress(); ballView.show(true); director.mode = 'menu'; }
     return;
   }
   game.pause(true);
@@ -174,7 +174,8 @@ function showcaseTick(dt, time) {
   v.bot.group.position.set(0, 0, 0);
   v.bot.group.rotation.y = 0.35;
   v.bot.pose(shown === 'dance' ? { clip: 'dance', time, dance: lo.dance } : { clip: 'idle', time });
-  ballView.show(true);
+  // The ball turns beside him on its own tab only.
+  ballView.show(shown === 'ball');
   ballView.holder.position.set(0.95, 1.35, 0.7);
   ballView.holder.rotation.set(0.3, time * 0.8, 0.2);
   ui.markers([]);

@@ -89,6 +89,9 @@ export function beforeSnap(g) {
       g.log.push({ type: 'warning', text: 'Two-minute warning' });
       return 'warning';
     }
+    // The huddle's time is the offense's, in the time of possession.
+    const used = Math.min(g.runoff, Math.max(0, g.clock));
+    if (g.next === 'scrimmage') g.box[g.possession].top += used;
     g.clock -= g.runoff; g.runoff = 0;
     if (g.clock <= 0) { g.clock = 0; endQuarter(g); return false; }
   }
