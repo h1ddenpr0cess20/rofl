@@ -21,6 +21,7 @@ const TOUCHBACK = { kickoff: 25, punt: 20, int: 20 };
 /** A gaussian-ish number, mean 0, sd about 1, from `rnd`. */
 const gauss = (rnd) => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.7071; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const USER_PUSH = 1.7, USER_CUT = 2.6, USER_STOP = 2.6; // how much more the player's own man accelerates (body.js `accelerate`)
 
 /**
  * @param {object} o
@@ -1154,10 +1155,15 @@ export function createPlay(o) {
     const sprint = !!input?.sprint && play.turbo > 0.02;
     if (sprint && ml > 0.1) play.turbo = Math.max(0, play.turbo - dt * 0.42); else play.turbo = Math.min(1, play.turbo + dt * 0.16);
     const frac = (sprint ? 1.02 : 0.86) * Math.min(1, ml);
-    if (ml > 0.1) drive(p, m[0] / ml, m[1] / ml, dt, frac);
+    if (ml > 0.1) {
+      // The stick answers at once: his own man gets off the mark quickly, and a stop, a reversal or a cut bites (the
+      // computer's players take the engine's slower acceleration; his top speed is the same).
+      const speed = len(p.vx, p.vy), along = speed > 0.5 ? (p.vx * m[0] + p.vy * m[1]) / (speed * ml) : 1;
+      drive(p, m[0] / ml, m[1] / ml, dt, frac, along < 0.6 ? USER_CUT : USER_PUSH);
+    }
     // The quarterback takes his drop by himself, until the player moves him.
     else if (p.job?.job === 'qb' && p.job.drop && (p.di ?? 0) < p.job.drop.length && !p.moved) followPath(p, p.job.drop, dt, 0.8, 'di');
-    else halt(p, dt);
+    else halt(p, dt, USER_STOP);
     if (ml > 0.1) p.moved = true;
   }
 
