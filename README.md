@@ -10,7 +10,7 @@ throw to your receivers, run behind your blockers, or take over a defender and h
 
 Every player suits up in football gear over the machine: a helmet with a facemask (two bars for the skill players, a
 cage for the big frames), shoulder pads with the jersey number lit in LEDs front and back, and cleats. A striped
-referee robot works every play: he lines up behind the defense, trails the ball, keeps out of the way, and signals
+referee robot works every play: he sets up in the offensive backfield, trails the ball, keeps out of the way, and signals
 touchdowns, field goals, incompletions and safeties when the whistle blows.
 
 ```sh
