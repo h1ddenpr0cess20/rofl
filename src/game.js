@@ -192,6 +192,16 @@ export function createGame(ctx) {
     return [{ name: 'south', label: 'DIVE' }, { name: 'east', label: 'SWITCH' }];
   }
 
+  /**
+   * Runs the play `dt` forward in steps no longer than 1/30 s, as the games are checked at: a long frame is not one
+   * big step (a robot would cross half a yard in it, through a tackle or past the spot a pass is thrown at). A button
+   * pressed is acted on in the first of them.
+   */
+  function stepPlay(p, dt, input) {
+    const n = Math.max(1, Math.ceil(dt * 30 - 1e-6)), h = dt / n;
+    for (let i = 0; i < n && !(i > 0 && p.done && input); i++) p.step(h, i === 0 ? input : input && { ...input, action: null });
+  }
+
   // ——— the frame
   function update(dt, time) {
     const g = G.g;
@@ -264,14 +274,14 @@ export function createGame(ctx) {
         const p = G.play;
         let action = null;
         for (const b of controls.pressed) action = actionFor(b) ?? action;
-        p.step(dt, { move, sprint: controls.sprint, action });
+        stepPlay(p, dt, { move, sprint: controls.sprint, action });
         events();
         if (p.done) { G.phase = 'after'; G.t = 0; whistle(); }
         ui.touch(touchFor());
         break;
       }
       case 'after': {
-        G.play.step(dt, null);
+        stepPlay(G.play, dt, null);
         events();
         const long = G.after?.long ?? 0;
         if (G.t > AFTER + long) finishPlay();

@@ -14,7 +14,8 @@ import { pose as carryPose, frame as carryFrame, HANDS, SNAP } from './carry.js'
 import { fall, fallOf, kneel } from './falls.js';
 import { kick, phase as kickPhase, CONTACT } from './kicks.js';
 
-const BUDGET = 6; // robots posed a frame besides the ones that always are
+const BUDGET = 6; // robots posed a frame, at least, besides the ones that always are
+const POSE_MS = 4; // ...and past those, as many more as fit in this many milliseconds, so a fast machine poses everyone every frame
 
 export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   const make = (build, pos) => {
@@ -60,7 +61,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   const viewOf = (p) => (p.unit === 'O' ? O : D)[p.pos];
 
   /** What player `p` in `play` is doing, as a clip: { clip, t?, speed?, style? }. */
-  function action(p, play, after) {
+  function action(p, play, after, was = null) {
     const speed = Math.hypot(p.vx, p.vy);
     if (after?.celebrate?.has(p.id)) return { clip: 'dance', dance: after.dance ?? 'robot', loop: true };
     if (after?.mourn?.has(p.id)) return { clip: 'idle', loop: true };
@@ -84,8 +85,9 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       if (LINE.includes(p.pos) || DLINE.includes(p.pos) || (play.kind !== 'kickoff' && p.pos === 'MLB')) return { clip: 'stance', stance: 'horse', loop: true };
       return { clip: 'idle', loop: true };
     }
-    if (speed > 4.2) return { clip: 'run', speed: speed / 8, loop: true };
-    if (speed > 0.5) return { clip: 'walk', speed: Math.max(0.6, speed / 2.2), loop: true };
+    // (A little slack the way he was already going, so one running near a threshold does not flicker between clips.)
+    if (speed > (was === 'run' ? 3.4 : 4.6)) return { clip: 'run', speed: speed / 8, loop: true };
+    if (speed > (was === 'walk' || was === 'run' ? 0.35 : 0.65)) return { clip: 'walk', speed: Math.max(0.6, speed / 2.2), loop: true };
     return { clip: 'idle', loop: true };
   }
 
@@ -174,7 +176,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       const down = (p.down > 0 || p.act === 'tackled') && !after?.celebrate?.has(p.id);
       if (down && v.fallK === 0) v.fallHow = fallOf(p);
       v.fallK = Math.max(0, Math.min(1, v.fallK + (down ? dt / 0.45 : -dt / 0.8)));
-      v.want = action(p, play, after);
+      v.want = action(p, play, after, v.clip);
       v.want.carry = carrying(p, play, after);
       v.kickU = after ? 0 : kickPhase(p, play);
       v.kickPunt = p.job?.job === 'punter';
@@ -187,16 +189,17 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
     clearOfFallen(seen);
 
     // Pose: the focus every frame; the rest by turns, those that changed clip first.
+    const t0 = performance.now();
     const must = new Set([...focus.map((id) => play.byId.get(id)), catcher].filter(Boolean).map(viewOf));
     const list = [...seen];
-    let budget = BUDGET;
+    let budget = BUDGET, posed = 0;
     for (const v of list) if (must.has(v) || (v.want.carry && v.want.carry !== 'block') || v.kickU > 0 || v.want.kneel > 0 || (v.fallK > 0 && v.fallK < 1) || v.fallK !== v.posedFall || v.want.clip !== v.clip || (v.want.carry ?? null) !== v.carry) pose(v, time, play);
-    for (let i = 0; i < list.length && budget > 0; i++) {
+    for (let i = 0; i < list.length && (budget > 0 || performance.now() - t0 < POSE_MS); i++) {
       const v = list[(turn + i) % list.length];
       if (v.posedAt === time) continue;
-      pose(v, time, play); budget--;
+      pose(v, time, play); budget--; posed++;
     }
-    turn = (turn + BUDGET) % Math.max(1, list.length);
+    turn = (turn + posed) % Math.max(1, list.length);
   }
 
   function pose(v, time, play) {

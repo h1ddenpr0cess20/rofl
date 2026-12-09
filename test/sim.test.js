@@ -48,3 +48,23 @@ test('a whole game plays out to a final with a sane score', () => {
   assert.ok(g.score.every((s) => s >= 0 && s < 80));
   assert.ok(g.box[0].plays + g.box[1].plays > 30);
 });
+
+test('a receiver slows into his break instead of running past it, so the ball is thrown to where he is', () => {
+  const rnd = lcg(5);
+  const curl = offensePlay('curl-flat');
+  let worst = 0, thrown = 0;
+  for (const dc of DEFENSE_PLAYS) {
+    const p = createPlay({ kind: 'scrimmage', rosters, off: 0, dir: 1, los: 30, offCall: curl, defCall: dc, user: null, rnd });
+    let target = null, a = null, n = 0;
+    while (!p.done && n++ < 3000) {
+      const was = p.ball.air;
+      p.step(1 / 60);
+      if (p.ball.air?.kind === 'pass' && p.ball.air.target) { a = p.ball.air; target = a.target; }
+      // The step it lands: where the target is against where the ball came down.
+      if (a && was === a && (a.t >= a.T || p.ball.air !== a)) { worst = Math.max(worst, Math.hypot(target.x - a.x1, target.y - a.y1)); thrown++; a = null; }
+    }
+  }
+  assert.ok(thrown > 3, 'the play was thrown');
+  // (The throw's own aim is off by a yard or two on purpose; a receiver who overshot his curl was 6 to 9 yards away.)
+  assert.ok(worst < 4.5, `a pass came down ${worst.toFixed(1)} yd from its receiver`);
+});

@@ -329,7 +329,9 @@ export function createPlay(o) {
     for (let i = r.ri; i < r.route.length && left > 0; i++) {
       const [tx, ty] = r.route[i], d = len(tx - x, ty - y);
       if (d >= left) return [x + (tx - x) * (left / d), y + (ty - y) * (left / d)];
-      x = tx; y = ty; left -= d;
+      // He slows into a sharp break (followPath), which costs him ground.
+      const f = exitFactor(r, x, y, tx, ty, r.route[i + 1], i === r.route.length - 1);
+      x = tx; y = ty; left -= d + (1 - f) * 1.8;
     }
     if (r.sit || left <= 0) return [x, y];
     const a = r.route[r.route.length - 1], b = r.route[r.route.length - 2] ?? [r.x, r.y];
@@ -715,14 +717,34 @@ export function createPlay(o) {
     else halt(q, dt);
   }
 
+  /** How much of his speed a man keeps through the point (tx, ty), coming from (x, y) toward `next`: 0 to stop (the end of a route he sits down at), up to 1 on a straight line. */
+  function exitFactor(p, x, y, tx, ty, next, last) {
+    if (last) return p.sit ? 0 : 1;
+    if (!next) return 1;
+    const ix = tx - x, iy = ty - y, ox = next[0] - tx, oy = next[1] - ty;
+    const c = (ix * ox + iy * oy) / ((len(ix, iy) * len(ox, oy)) || 1);
+    return clamp((c + 0.2) / 1.2, 0.25, 1);
+  }
+
   function followPath(p, pts, dt, frac = 1, key = 'ri') {
     if (p[key] === undefined) p[key] = 0;
     const i = p[key];
     if (i >= pts.length) return false;
     const [tx, ty] = pts[i];
-    // A cut costs speed: slow a little into a sharp break.
-    steer(p, tx, ty, dt, frac, i === pts.length - 1 && p.sit);
-    if (len(tx - p.x, ty - p.y) < 0.8) p[key] = i + 1;
+    const d = len(tx - p.x, ty - p.y);
+    // A cut costs speed: he brakes into a sharp break (or a stop) early enough to make it, as fast as his legs slow him,
+    // and comes out of it at a speed that fits the turn. Running through it at full speed, he would overshoot by yards
+    // and the ball (thrown at where the route goes) would land nowhere near him.
+    const last = i === pts.length - 1;
+    const exitF = exitFactor(p, p.x, p.y, tx, ty, pts[i + 1], last);
+    let f = frac;
+    if (exitF < 1) {
+      const top = p.a.spd * (p.slow > 0 ? 0.6 : 1);
+      const ok = exitF * p.a.spd * frac + Math.sqrt(2 * p.a.acc * 0.7 * Math.max(0, d - 0.5));
+      f = Math.min(frac, Math.max(0.15, ok / top));
+    }
+    steer(p, tx, ty, dt, f, last && p.sit);
+    if (d < 0.8) p[key] = i + 1;
     return true;
   }
 
