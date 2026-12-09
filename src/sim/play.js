@@ -665,8 +665,12 @@ export function createPlay(o) {
         play.flags.handed = true;
         // Out of arm's reach (a back on a wide path is yards from his quarterback when the handoff is due) it goes
         // across as a quick flip rather than appearing in the back's arms.
-        const gap = dist(q, rb), T = offCall.pitch ? 0.45 : clamp(gap / 11, 0.18, 0.4);
-        if (offCall.pitch || gap > 1.7) airBall({ from: [q.x, q.y], to: ahead(rb, T), T, peak: 0.5, kind: 'pitch', target: rb, passer: q });
+        const gap = dist(q, rb), T = offCall.pitch ? 0.45 : clamp(gap / 20, 0.1, 0.22);
+        if (offCall.pitch || gap > 1.7) {
+          airBall({ from: [q.x, q.y], to: ahead(rb, T), T, peak: 0.5, kind: 'pitch', target: rb, passer: q });
+          // (A handoff is a run from the moment it goes: the defense does not wait for the ball to get there.)
+          if (!offCall.pitch) flagRun();
+        }
         else { give(rb, 'handoff'); flagRun(); }
         if (user === off) control(rb);
       }
@@ -1158,6 +1162,15 @@ export function createPlay(o) {
     const sprint = !!input?.sprint && play.turbo > 0.02;
     if (sprint && ml > 0.1) play.turbo = Math.max(0, play.turbo - dt * 0.42); else play.turbo = Math.min(1, play.turbo + dt * 0.16);
     const frac = (sprint ? 1.02 : 0.86) * Math.min(1, ml);
+    // The pass thrown to him: unless he is steered, he runs to where it comes down (the player does not have to know to);
+    // steering him, the stick has the say and the ball a pull on it.
+    const a = ball.mode === 'air' && ball.air.kind === 'pass' && p.chasing && ball.air.target === p ? ball.air : null;
+    if (a) {
+      const dx = a.x1 - p.x, dy = a.y1 - p.y, d = len(dx, dy) || 1;
+      if (ml <= 0.1) { drive(p, dx / d, dy / d, dt, Math.min(1.02, 0.3 + d * 0.5), USER_PUSH); p.moved = true; return; }
+      const sx = m[0] / ml + (dx / d) * 0.6, sy = m[1] / ml + (dy / d) * 0.6, sl = len(sx, sy) || 1;
+      drive(p, sx / sl, sy / sl, dt, frac, USER_PUSH); p.moved = true; return;
+    }
     if (ml > 0.1) {
       // The stick answers at once: his own man gets off the mark quickly, and a stop, a reversal or a cut bites (the
       // computer's players take the engine's slower acceleration; his top speed is the same).

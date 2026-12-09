@@ -167,7 +167,7 @@ export function createGame(ctx) {
     // (On a touch screen the buttons say what they do.)
     if (input.device === 'touch') return '';
     if (G.phase === 'kick') return G.meter.state === 'ready' ? `${L('south')}: start the kick meter · ${L('aim')}: aim` : `${L('south')}: kick!`;
-    if (opts.off === G.user && opts.kind === 'scrimmage') return `${L('south')}: hike`;
+    if (opts.off === G.user && opts.kind === 'scrimmage') return `${L('south')}: hike${G.calls?.off?.kind === 'pass' ? ' · then throw to a receiver' : ''}`;
     if (opts.off !== G.user && opts.kind !== 'kickoff') return `${L('east')}: switch player · ${L('south')}: dive or jump`;
     return '';
   }
@@ -266,6 +266,9 @@ export function createGame(ctx) {
           if (G.opts.kind === 'scrimmage') sfx.hut(1);
           G.phase = 'live'; G.t = 0;
           G.hinted = false; ui.hint('');
+          // A pass: say how to throw it, until it is thrown (the numbers are over the receivers' heads).
+          G.throwHint = userOff && G.opts.kind === 'scrimmage' && G.calls.off?.kind === 'pass' && input.device !== 'touch';
+          if (G.throwHint) ui.hint(`${input.label('t1')} ${input.label('t2')} ${input.label('t3')} ${input.label('t4')}: throw to that receiver (the button over his head) · he runs to the ball, ${input.label('move')} to steer`);
           ui.meter(null);
         }
         break;
@@ -276,6 +279,7 @@ export function createGame(ctx) {
         for (const b of controls.pressed) action = actionFor(b) ?? action;
         stepPlay(p, dt, { move, sprint: controls.sprint, action });
         events();
+        if (G.throwHint && (p.ball.thrown || p.flags.run || p.done)) { G.throwHint = false; ui.hint(''); }
         if (p.done) { G.phase = 'after'; G.t = 0; whistle(); }
         ui.touch(touchFor());
         break;
@@ -452,8 +456,11 @@ export function createGame(ctx) {
     ui.ticker(out.text);
     G.lastText = out.text;
     hudUpdate();
-    // Give the banner its moment, then the next play.
-    G.phase = 'break'; G.t = 0; G.breakFor = out.scored ? 1.3 : 0.25;
+    // Give the banner its moment, then the next play: the call screen (or the next snap) must not come up over it, so the
+    // wait is as long as the banner is up (ui.js: 1.9 s for a big one, 1.5 for the rest) and a beat to read it. The
+    // demo behind the menus shows none.
+    const bannerFor = out.scored || (out.big && out.text.length <= 18) ? 2.1 : 1.7;
+    G.phase = 'break'; G.t = 0; G.breakFor = G.user === null ? 0.25 : bannerFor;
     // The play ran the clock out (or under two minutes): say so before the next one.
     if (!g.over && (g.quarter !== before.quarter || g.period !== before.period || (g.period === 'overtime' && g.clock === g.quarterLength))) G.then = breakText(before.quarter, g);
     else if (out.warning) G.then = 'Two-minute warning';

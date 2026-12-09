@@ -14,6 +14,9 @@ import { createMenuNav } from './menunav.js';
 import { labelFor } from './input.js';
 import { standings, recordText, WEEKS, userGame } from './league.js';
 
+/** A football goalpost (not a net): the post up from the ground, the crossbar, and the two uprights. */
+const GOALPOST = '<svg viewBox="0 0 64 64" width="52" height="52" fill="none" stroke="#ffd23a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-label="goalpost"><path d="M32 60V34M14 34h36M14 34V6M50 34V6"/></svg>';
+
 const RATING_NAMES = { speed: 'Speed', power: 'Power', arm: 'Arm', iron: 'Iron' };
 const FAMILY = { man: 'Man', zone: 'Zone', blitz: 'Blitz', run: 'Run stop' };
 
@@ -402,7 +405,7 @@ export function createUI(root, { save, handlers: h, project }) {
       el('p', {}, p.tip ?? '')));
     list.forEach((p, i) => {
       const art = call.cards[i].querySelector('.art');
-      art.innerHTML = o.side === 'offense' ? (p.formation && p.kind !== 'punt' && p.kind !== 'fieldGoal' ? offenseArt(p, p.kind === 'pass' ? o.receivers : {}) : `<div class="sp">${p.kind === 'punt' ? '🦶' : p.kind === 'fieldGoal' ? '🥅' : p.kind === 'kneel' ? '⏱' : '⏹'}</div>`) : defenseArt(p);
+      art.innerHTML = o.side === 'offense' ? (p.formation && p.kind !== 'punt' && p.kind !== 'fieldGoal' ? offenseArt(p, p.kind === 'pass' ? o.receivers : {}) : `<div class="sp">${p.kind === 'punt' ? '🦶' : p.kind === 'fieldGoal' ? GOALPOST : p.kind === 'kneel' ? '⏱' : '⏹'}</div>`) : defenseArt(p);
     });
     callEl.replaceChildren(
       el('div', { class: 'chead' },
