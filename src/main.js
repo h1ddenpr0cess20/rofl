@@ -47,7 +47,7 @@ const { scene } = stage;
 const music = createMusic(save.data.settings);
 const sfx = createSfx(music.audio);
 const stadium = createStadium(GFX, scene);
-const squad = createSquad(GFX, scene, { detail: params.has('lowres') ? 0.4 : 0.6 });
+const squad = createSquad(GFX, scene, { detail: params.has('lowres') ? 0.4 : 0.6, camera: stage.camera });
 const ballView = createBallView(GFX, scene);
 ballView.restyle(save.data.loadout.ball);
 const director = createDirector(GFX, stage);
@@ -175,6 +175,7 @@ function showcase(tab) {
 function showcaseTick(dt, time) {
   const v = squad.O.QB, lo = S().loadout, team = teamById(S().team);
   for (const r of squad.all) r.bot.group.visible = r === v;
+  squad.referee.hide();
   squad.dress('O', team, finishFor(team, lo.uniform));
   v.bot.group.position.set(0, 0, 0);
   v.bot.group.rotation.y = 0.35;
