@@ -8,6 +8,11 @@ Eight teams of robots play 8-on-8 under the lights. The big heavy-frame robots p
 linebacker; the light, fast ones play receiver and corner. Call real plays from a real playbook, then play them out:
 throw to your receivers, run behind your blockers, or take over a defender and hunt the ball.
 
+Every player suits up in football gear over the machine: a helmet with a facemask (two bars for the skill players, a
+cage for the big frames), shoulder pads with the jersey number lit in LEDs front and back, and cleats. A striped
+referee robot works every play: he sets up in the offensive backfield, trails the ball, keeps out of the way, and signals
+touchdowns, field goals, incompletions and safeties when the whistle blows.
+
 ```sh
 npm install
 npm run dev   # play

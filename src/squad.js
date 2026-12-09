@@ -1,14 +1,18 @@
 /**
  * The robots on the field: eight in the standard build (whoever has the ball plays them) and eight in the heavy,
- * armored build (the defense; on a kickoff, the kicking team). Each is dressed in its team's finish when the ball
- * changes hands, put where the play says its player is, turned the way he faces, and posed by what he is doing:
- * set at the line, running, blocking, throwing, diving, down, celebrating.
+ * armored build (the defense; on a kickoff, the kicking team), all in the engine's football gear: a helmet and
+ * facemask (a skill player's two bars on the standard build, a lineman's cage on the heavy), shoulder pads with the
+ * position's number (roster.js `NUMBERS`) in LEDs set into them front and back, and cleats. Each is dressed in its
+ * team's finish when the ball changes hands, put where the play says its player is, turned the way he faces, and
+ * posed by what he is doing: set at the line, running, blocking, throwing, diving, down, celebrating. The referee
+ * (referee.js) works the play among them.
  *
  * Posing a robot costs about as much as drawing it, so not all sixteen are posed every frame: the ball carrier and the
  * player's own man are, and the rest take turns within a budget.
  */
 import { createRobot } from 'madness-engine/people/robot';
-import { OFFENSE, DEFENSE, LINE, DLINE } from './roster.js';
+import { OFFENSE, DEFENSE, LINE, DLINE, NUMBERS } from './roster.js';
+import { createReferee } from './referee.js';
 import { toWorld, YD } from './field.js';
 import { pose as carryPose, frame as carryFrame, HANDS, SNAP } from './carry.js';
 import { fall, fallOf, kneel } from './falls.js';
@@ -17,9 +21,9 @@ import { kick, phase as kickPhase, CONTACT } from './kicks.js';
 const BUDGET = 6; // robots posed a frame, at least, besides the ones that always are
 const POSE_MS = 4; // ...and past those, as many more as fit in this many milliseconds, so a fast machine poses everyone every frame
 
-export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
+export function createSquad(GFX, scene, { detail = 0.6, camera = null } = {}) {
   const make = (build, pos) => {
-    const bot = createRobot(GFX, { build, detail });
+    const bot = createRobot(GFX, { build, detail, gear: 'football', number: NUMBERS[pos] });
     bot.group.traverse?.((o) => { if (o.isMesh) o.castShadow = true; });
     scene.add(bot.group);
     return { bot, pos, build, clip: null, t: 0, phase: Math.random() * 10, last: 0, team: -1, unit: build === 'heavy' ? 'D' : 'O', face: 0, posedAt: -1, seed: Math.random() * 10, carry: null, hands: null, mem: {}, fallK: 0, fallHow: 'front', kickU: 0, kickPunt: false, nx: 0, nz: 0 };
@@ -27,6 +31,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   const O = Object.fromEntries(OFFENSE.map((p) => [p, make('standard', p)]));
   const D = Object.fromEntries(DEFENSE.map((p) => [p, make('heavy', p)]));
   const all = [...Object.values(O), ...Object.values(D)];
+  const referee = createReferee(GFX, scene, { detail });
   const dressed = { O: null, D: null };
   let turn = 0;
 
@@ -184,6 +189,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
       v.phase += dt;
     }
     for (const v of all) if (!seen.has(v)) v.bot.group.visible = false;
+    referee.sync(play, dt, time, { after, camera });
     keepApart(seen);
     apartOnGround(seen);
     clearOfFallen(seen);
@@ -402,7 +408,7 @@ export function createSquad(GFX, scene, { detail = 0.6 } = {}) {
   }
 
   /** Stands everyone still in a pose (the menus behind). */
-  function hide() { for (const v of all) v.bot.group.visible = false; ring.visible = false; }
+  function hide() { for (const v of all) v.bot.group.visible = false; ring.visible = false; referee.hide(); }
 
-  return { O, D, all, dress, sync, hide, viewOf, holding, footOf, handOf, get catcher() { return catcher; } };
+  return { O, D, all, referee, dress, sync, hide, viewOf, holding, footOf, handOf, get catcher() { return catcher; } };
 }
