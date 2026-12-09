@@ -9,6 +9,12 @@ import { DIFFICULTY } from './sim/difficulty.js';
 
 export const SAVE_KEY = 'rofl.save';
 
+/** Where practice can start the ball: yards from the team's own goal line, and what to call it. */
+export const PRACTICE_SPOTS = Object.freeze([
+  { own: 25, label: 'Own 25' }, { own: 50, label: 'Midfield' }, { own: 65, label: 'Field goal range' },
+  { own: 85, label: 'Red zone' }, { own: 97, label: 'Goal line' },
+]);
+
 /** The lifetime numbers, and how the stats page says them. */
 export const STATS = Object.freeze({
   games: 'Games played', wins: 'Wins', losses: 'Losses', ties: 'Ties',
@@ -108,6 +114,7 @@ export function fresh() {
     settings: { ...DEFAULT_SETTINGS },
     season: null,
     seen: [],
+    practice: { side: 'offense', spot: 25, call: null },
   };
 }
 
@@ -133,6 +140,8 @@ export function mend(raw) {
   if (![3, 5, 8].includes(out.settings.quarter)) out.settings.quarter = 5;
   if (!['broadcast', 'high', 'tight'].includes(out.settings.camera)) out.settings.camera = 'broadcast';
   out.season = raw.season && typeof raw.season === 'object' && Array.isArray(raw.season.schedule) ? raw.season : null;
+  const pr = raw.practice ?? {};
+  out.practice = { side: pr.side === 'defense' ? 'defense' : 'offense', spot: PRACTICE_SPOTS.some((x) => x.own === pr.spot) ? pr.spot : 25, call: typeof pr.call === 'string' ? pr.call : null };
   out.seen = Array.isArray(raw.seen) ? raw.seen.filter((x) => typeof x === 'string') : [];
   return out;
 }

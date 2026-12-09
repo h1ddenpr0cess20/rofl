@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createMatch, applyResult, beforeSnap, callTimeout, downText, clockText, distanceOf } from '../src/rules.js';
 import { TEAMS } from '../src/teams.js';
 
+const lcg = (s) => () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
 const seq = (...v) => { let i = 0; return () => v[i++ % v.length]; };
 const game = () => {
   const g = createMatch({ teams: [TEAMS[0], TEAMS[1]], quarter: 5, rnd: seq(0.2) });
@@ -85,4 +86,36 @@ test('the clock reads like a scoreboard', () => {
   assert.equal(clockText(65), '1:05');
   assert.equal(clockText(0.2), '0:01');
   assert.equal(clockText(-3), '0:00');
+});
+
+test('practice: every play starts first and ten on the same spot and leaves no mark on the game', async () => {
+  const { setPractice, keepRunning, applyResult, distanceOf } = await import('../src/rules.js');
+  const { createPlay } = await import('../src/sim/play.js');
+  const { callOffense, callDefense } = await import('../src/sim/coach.js');
+  const { playOptions } = await import('../src/sim/game.js');
+  const { TEAMS } = await import('../src/teams.js');
+  const rnd = lcg(9);
+  for (const [side, own] of [['offense', 25], ['defense', 50], ['offense', 85], ['offense', 97]]) {
+    const g = createMatch({ teams: [TEAMS[0], TEAMS[1]], user: 0, quarter: 5, rnd });
+    const before = JSON.stringify({ score: g.score, clock: g.clock, quarter: g.quarter, box: g.box, timeouts: g.timeouts });
+    const team = side === 'offense' ? 0 : 1;
+    for (let i = 0; i < 25; i++) {
+      setPractice(g, team, own);
+      assert.equal(g.possession, team);
+      assert.equal(g.down, 1);
+      assert.equal(g.next, 'scrimmage');
+      assert.equal(g.dirOf[team] > 0 ? g.los : 100 - g.los, own, 'on the spot');
+      assert.ok(distanceOf(g) <= 10);
+      const offCall = callOffense(g, rnd), defCall = callDefense(g, rnd);
+      const play = createPlay({ ...playOptions(g, offCall, defCall), rnd });
+      let n = 0; while (!play.done && n++ < 3000) play.step(1 / 30);
+      assert.ok(play.done);
+      const restore = keepRunning(g);
+      const out = applyResult(g, play.result, offCall);
+      assert.ok(out.text.length > 0, 'a result to show');
+      restore();
+    }
+    assert.equal(JSON.stringify({ score: g.score, clock: g.clock, quarter: g.quarter, box: g.box, timeouts: g.timeouts }), before, `${side} at ${own}: no mark`);
+    assert.equal(g.over, false);
+  }
 });
