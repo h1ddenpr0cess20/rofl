@@ -221,3 +221,15 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 }
 
 .armed { border-color: #ff5a4a !important; box-shadow: 0 0 0 2px rgba(255,90,74,.35); }
+
+/* The controls on the help page: keyboard and controller side by side. */
+.controls { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 4px; }
+.controls th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim, #9aa4b2); padding: 4px 8px; }
+.controls kbd { font-size: 13px; }
+.controls td { padding: 6px 8px; border-top: 1px solid rgba(255,255,255,.07); }
+.controls td:nth-child(2), .controls td:nth-child(3), .controls th:nth-child(2), .controls th:nth-child(3) { width: 26%; white-space: nowrap; }
+@media (max-width: 560px) { .controls { font-size: 13px; } .controls td:nth-child(2), .controls td:nth-child(3) { white-space: normal; } }
+
+/* The menus' highlight, moved by a controller or the arrow keys. */
+.screen .padfocus { outline: 3px solid var(--gold); outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255,210,58,.22); }
+.screen .padfocus:focus { outline: 3px solid var(--gold); }

@@ -83,7 +83,7 @@ export function createGame(ctx) {
     ui.showCall({
       side, pat: g.next === 'pat', situation: situation(), last: G.lastText,
       offense: OFFENSE_PLAYS, defense: DEFENSE_PLAYS, special: specialsFor(),
-      receivers: RECEIVER_KEYS,
+      receivers: receiverLabels(),
       timeouts: g.timeouts[G.user],
       onTimeout: () => { if (callTimeout(g, G.user)) { sfx.whistle(); hudUpdate(); say(`Timeout, ${teamOf(G.user).name}`, 'info'); } },
       onPick: (play) => {
@@ -145,7 +145,7 @@ export function createGame(ctx) {
     director.at(opts.ballX, opts.los, view);
     if (cut) director.cut();
     hudUpdate();
-    ui.hint(hintFor());
+    G.hinted = true; ui.hint(hintFor());
     ui.touch(touchFor());
   }
 
@@ -160,13 +160,21 @@ export function createGame(ctx) {
     squad.dress('D', teamOf(1 - oTeam), finishOf(1 - oTeam));
   }
 
+  /** What the buttons do now, named for what the player is using (the keys, or his pad's own names). */
   function hintFor() {
-    const p = G.play, opts = G.opts;
+    const p = G.play, opts = G.opts, L = (n) => input.label(n);
     if (G.user === null || !p) return '';
-    if (G.phase === 'kick') return G.meter.state === 'ready' ? 'Space / A: start the kick meter. Left and right aim.' : 'Space / A: kick!';
-    if (opts.off === G.user && opts.kind === 'scrimmage') return 'Space / A: hike';
-    if (opts.off !== G.user && opts.kind !== 'kickoff') return 'E / B: switch player. Space / A: dive or jump.';
+    // (On a touch screen the buttons say what they do.)
+    if (input.device === 'touch') return '';
+    if (G.phase === 'kick') return G.meter.state === 'ready' ? `${L('south')}: start the kick meter · ${L('aim')}: aim` : `${L('south')}: kick!`;
+    if (opts.off === G.user && opts.kind === 'scrimmage') return `${L('south')}: hike`;
+    if (opts.off !== G.user && opts.kind !== 'kickoff') return `${L('east')}: switch player · ${L('south')}: dive or jump`;
     return '';
+  }
+  /** The receivers' buttons, as shown over their heads and on the play cards: 1-4 on the keys, the face buttons on a pad. */
+  function receiverLabels() {
+    if (input.device !== 'pad') return RECEIVER_KEYS;
+    return { X: input.label('t1'), Y: input.label('t2'), Z: input.label('t3'), RB: input.label('t4') };
   }
 
   /** The touch buttons for the moment: [{ name, label }]. */
@@ -227,7 +235,7 @@ export function createGame(ctx) {
             G.opts.kickInput = { power: Math.max(0.05, m.power), aim: m.aim + (Math.random() - 0.5) * 0.12 };
             G.phase = 'live';
             ui.touch(touchFor());
-            ui.hint('');
+            G.hinted = false; ui.hint('');
             setTimeout(() => ui.meter(null), 500);
           }
         }
@@ -247,7 +255,7 @@ export function createGame(ctx) {
         if (hike) {
           if (G.opts.kind === 'scrimmage') sfx.hut(1);
           G.phase = 'live'; G.t = 0;
-          ui.hint('');
+          G.hinted = false; ui.hint('');
           ui.meter(null);
         }
         break;
@@ -352,7 +360,7 @@ export function createGame(ctx) {
       for (const pos of ['X', 'Y', 'Z', 'RB']) {
         if (!routeOf(G.calls.off, pos)) continue;
         const r = p.P(p.off, pos);
-        if (r) out.push({ id: r.id, x: r.x, y: r.y, kind: 'target', label: RECEIVER_KEYS[pos] });
+        if (r) out.push({ id: r.id, x: r.x, y: r.y, kind: 'target', label: receiverLabels()[pos] });
       }
     }
     return out;
@@ -470,6 +478,8 @@ export function createGame(ctx) {
     get match() { return G.g; },
     /** Stops the game where it is (the menus over it). */
     pause(on) { G.paused = on; },
+    /** The hint at the bottom again (the player picked up the pad, or put it down). */
+    refreshHint() { if (G.hinted) ui.hint(hintFor()); },
     quit() { G.g = null; G.play = null; G.phase = 'idle'; squad.hide(); ballView.show(false); stadium.lines(null, null); ui.hud(false); ui.touch([]); ui.markers([]); ui.hideCall(); ui.meter(null); },
     timeout() {
       const g = G.g;

@@ -119,6 +119,8 @@ const handlers = {
   },
   onReset() { save.reset(); },
   onFinalDone() { afterFinal(); },
+  // The controller's back button on a page with no Back of its own: the pause menu goes back to the game.
+  onBack() { if (ui.page === 'pause') handlers.onResume(); },
 };
 const ui = createUI(document.getElementById('ui'), { save, handlers, project });
 ctx.ui = ui;
@@ -127,6 +129,9 @@ const input = createInput({
   mute: () => handlers.onMute(),
   timeout: () => game?.timeout(),
   blocked: () => ui.modalOpen,
+  // Esc in a menu: the keys are in use there, so the page it goes back to opens highlighted.
+  menuKey: () => { if (ui.modalOpen) ui.menu.show(); },
+  connected: (family) => ui.toast(`Controller connected${family === 'playstation' ? ' (PlayStation)' : family === 'nintendo' ? ' (Nintendo)' : family === 'xbox' ? ' (Xbox)' : ''}. See How to Play for the buttons.`),
 });
 ctx.input = input;
 game = createGame(ctx);
@@ -230,9 +235,25 @@ function afterFinal() {
 
 // ——— the frame
 let time = 0, started = false;
+/** A menu open: the controller and the arrow keys move its highlight, press it and go back; Start pauses and resumes. */
+function menus(dt) {
+  const { step, pressed } = input.menu(dt);
+  if (step) ui.menu.step(step[0], step[1]);
+  for (const b of pressed) {
+    if (b === 'south') ui.menu.press();
+    else if (b === 'east') ui.menu.back();
+    else if (b === 'start') pause();
+  }
+}
+
+let device = '';
 function tick(dt) {
   dt = Math.min(dt, 1 / 20);
   time += dt;
+  if (ui.modalOpen) menus(dt);
+  // The buttons on screen are named for what the player is using.
+  const now = `${input.device}:${input.family}`;
+  if (now !== device) { device = now; ui.setDevice(input.device, input.family); game.refreshHint(); }
   if (shown) showcaseTick(dt, time);
   else game.update(dt, time);
   director.update(dt);

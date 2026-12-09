@@ -10,6 +10,8 @@ import { TEAMS, teamName, overall, teamById } from './teams.js';
 import { describe, LOCKER, progressOf, STATS, unlocked, finishFor } from './progress.js';
 import { DIFFICULTY, DIFFICULTY_ORDER } from './sim/difficulty.js';
 import { offenseArt, defenseArt } from './playart.js';
+import { createMenuNav } from './menunav.js';
+import { labelFor } from './input.js';
 import { standings, recordText, WEEKS, userGame } from './league.js';
 
 const RATING_NAMES = { speed: 'Speed', power: 'Power', arm: 'Arm', iron: 'Iron' };
@@ -77,6 +79,10 @@ export function createUI(root, { save, handlers: h, project }) {
   const screen = el('div', { class: 'screen', hidden: true });
   const pending = {};
   const nav = { page: null, args: null, back: null };
+  // The menus from a controller or the arrow keys; and what the player is using, for the buttons' names on screen.
+  const menu = createMenuNav(screen, { onBack: () => h.onBack?.() });
+  const dev = { device: 'keyboard', family: 'xbox' };
+  const L = (name) => labelFor(name, dev.device, dev.family);
 
   root.append(scorebug, topbar, banner, ticker, hint, meter, markers, touchEl, toasts, callEl, screen);
 
@@ -85,6 +91,7 @@ export function createUI(root, { save, handlers: h, project }) {
     nav.page = page; nav.args = args;
     for (const k in pending) delete pending[k];
     screen.hidden = !page;
+    menu.reset();
     // A page over the game: the last banner goes, so it doesn't show through.
     if (page) { clearTimeout(bannerTimer); banner.classList.remove('show'); render(); }
     h.onPage?.(page, args);
@@ -94,6 +101,7 @@ export function createUI(root, { save, handlers: h, project }) {
     const body = ({ title: titlePage, teams: teamsPage, season: seasonPage, locker: lockerPage, stats: statsPage, settings: settingsPage, help: helpPage, pause: pausePage, final: finalPage })[page]?.(nav.args);
     screen.className = `screen p-${page}`;
     screen.replaceChildren(body ?? el('div'));
+    if (page && (dev.device === 'pad' || menu.active)) menu.show();
   }
   const back = (to = 'title', label = 'Back') => el('button', { class: 'pill back', onClick: () => { h.onClick?.(); go(to); } }, '‹ ', label);
   const head = (title, to) => el('div', { class: 'shead' }, to === null ? null : back(to), el('h2', {}, title));
@@ -275,18 +283,47 @@ export function createUI(root, { save, handlers: h, project }) {
   }
 
   function helpPage() {
-    const key = (k, what) => el('div', { class: 'key' }, el('kbd', {}, k), el('span', {}, what));
+    // Each control on the keyboard and on a controller (with the names on the pad last used: A on an Xbox pad is ✕ on a
+    // PlayStation one), side by side.
+    const K = (n) => labelFor(n, 'keyboard'), P = (n) => labelFor(n, 'pad', dev.family);
+    const faces = `${P('south')} ${P('east')} ${P('west')} ${P('north')}`;
+    const row = (what, k, p) => el('tr', {}, el('td', {}, what), el('td', {}, el('kbd', {}, k)), el('td', {}, p ? el('kbd', {}, p) : '—'));
+    const table = (...rows) => el('table', { class: 'controls' }, el('tr', {}, el('th', {}, ''), el('th', {}, 'Keyboard'), el('th', {}, 'Controller')), ...rows);
     return el('div', { class: 'page' }, head('How to play', nav.args.from ?? 'title'),
       el('div', { class: 'scroll body' },
         el('p', {}, 'Eight robots a side. Your offense plays in the standard build; your defense in the heavy, armored one. Pick a play before every snap: the computer picks the other side.'),
         el('h3', {}, 'Offense'),
-        el('div', { class: 'keys' }, key('Space / A', 'Hike'), key('1 2 3 4', 'Throw to the receiver with that number'), key('A B X Y', 'Throw (on a pad, by place: 1 is A)'), key('WASD / stick', 'Run (the QB drops back by himself until you move him)'), key('Shift / RT', 'Sprint (the bar under your man)'), key('Space / A', 'Spin, with the ball'), key('E / B', 'Stiff arm')),
+        table(
+          row('Hike', K('south'), P('south')),
+          row('Throw to a receiver (his button is over his head)', '1 2 3 4', faces),
+          row('Run (the QB drops back by himself until you move him)', K('move'), `${P('move')} / D-pad`),
+          row('Sprint (the bar under your man)', K('sprint'), `${P('sprint')} or ${labelFor('rb', 'pad', dev.family)}`),
+          row('Spin, with the ball', K('south'), P('south')),
+          row('Stiff arm', K('east'), P('east'))),
         el('h3', {}, 'Defense'),
-        el('div', { class: 'keys' }, key('E / B', 'Switch to the man nearest the ball'), key('Space / A', 'Dive tackle (jump if the ball is in the air)'), key('Shift / RT', 'Sprint')),
+        table(
+          row('Switch to the man nearest the ball', K('east'), P('east')),
+          row('Dive tackle (jump if the ball is in the air)', K('south'), P('south')),
+          row('Sprint', K('sprint'), P('sprint'))),
         el('h3', {}, 'Kicking'),
-        el('div', { class: 'keys' }, key('Space / A', 'Start the meter, then again to kick'), key('Left / right', 'Aim')),
+        table(
+          row('Start the meter, then press again to kick', K('south'), P('south')),
+          row('Aim', K('aim'), P('aim'))),
+        el('h3', {}, 'Calling a play'),
+        table(
+          row('Choose a play', 'Arrows (or click)', `${P('move')} / D-pad`),
+          row('Call it', 'Space / Enter', P('south')),
+          row('Change the tab', 'R / E', `${P('west')} / ${P('east')}`)),
+        el('h3', {}, 'Menus'),
+        table(
+          row('Move', 'Arrows', `${P('move')} / D-pad`),
+          row('Choose', 'Enter / Space', P('south')),
+          row('Back', 'Esc', P('east'))),
         el('h3', {}, 'Anytime'),
-        el('div', { class: 'keys' }, key('T / Back', 'Timeout (between plays)'), key('Esc / Start', 'Pause'), key('M', 'Sound')),
+        table(
+          row('Timeout (between plays)', K('timeout'), P('timeout')),
+          row('Pause', K('pause'), P('pause')),
+          row('Sound on or off', K('mute'), '')),
         el('h3', {}, 'Reading the defense'),
         el('p', {}, 'Man coverage (Cover 0, Cover 1, 2 Man) follows your receivers: crossing routes like Mesh and Slant Flat beat it. Zone (Cover 2, 3, 4, Tampa 2) sits in areas: throw between them with Smash, Flood, Curl Flat and Dagger. A blitz leaves someone open quick: the bubble and the screen punish it. Runs: zone runs read the line, power and counter pull a guard; the toss and outside zone go wide.'),
         el('p', {}, 'On defense, match the down: Goal Line Bear and Cover 0 for short yardage, Cover 3 and 4 on long downs, Prevent to protect a lead late.')));
@@ -373,7 +410,9 @@ export function createUI(root, { save, handlers: h, project }) {
         el('div', { class: 'seg' }, ...Object.keys(groups).map((k) => el('button', { class: k === call.tab ? 'on' : '', onClick: () => { call.tab = k; call.focus = 0; renderCall(); } }, names[k] ?? k))),
         el('button', { class: 'pill', disabled: !o.timeouts, onClick: () => { o.onTimeout(); o.timeouts--; renderCall(); } }, `Timeout (${o.timeouts})`)),
       el('div', { class: 'cgrid' }, ...call.cards),
-      el('div', { class: 'cfoot' }, matchMedia('(pointer: coarse)').matches ? 'Tap a play' : 'Click a play, or arrows and Space / A · E and R (B and X) change the tab'));
+      el('div', { class: 'cfoot' }, dev.device === 'pad' ? `Left stick: choose · ${L('south')}: call it · ${L('west')} / ${L('east')}: change the tab`
+        : dev.device === 'touch' || matchMedia('(pointer: coarse)').matches ? 'Tap a play'
+        : 'Click a play, or arrows to choose · Space or Enter: call it · R / E: change the tab'));
   }
   const mark = () => call.cards.forEach((c, i) => c.classList.toggle('focus', i === call.focus));
   function pick(p) { h.onClick?.(); call.opts.onPick(p); }
@@ -443,6 +482,16 @@ export function createUI(root, { save, handlers: h, project }) {
       buttons.replaceChildren(...list.map((b) => el('button', { class: `tb${b.label.length <= 1 ? ' num' : ''}`, onPointerdown: (e) => { e.preventDefault(); h.onPress(b.name); } }, b.label)));
     },
     showCall, hideCall() { callEl.hidden = true; ticker.style.visibility = ''; },
+    /** The menus from a controller or the arrow keys (menunav.js). */
+    menu,
+    /** What the player is using ('keyboard', 'pad', 'touch'; the pad's family): the buttons on screen are named for it. */
+    setDevice(device, family) {
+      if (dev.device === device && dev.family === family) return;
+      dev.device = device; dev.family = family;
+      if (!callEl.hidden) renderCall();
+      if (nav.page === 'help') render();
+      if (device === 'pad' && nav.page) menu.show();
+    },
     /** The play-call screen from the controls: move the focus (dx, dy), pick, or change the tab. */
     callNav(dx, dy) {
       if (callEl.hidden) return;
