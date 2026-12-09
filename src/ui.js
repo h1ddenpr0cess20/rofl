@@ -7,12 +7,16 @@
 import { FOOTBALL_PALETTES } from 'madness-engine/props/football';
 import { el } from './dom.js';
 import { TEAMS, teamName, overall, teamById } from './teams.js';
-import { describe, LOCKER, progressOf, STATS, unlocked, finishFor } from './progress.js';
+import { describe, LOCKER, progressOf, STATS, unlocked, finishFor, PRACTICE_SPOTS } from './progress.js';
+import { OFFENSE_PLAYS, DEFENSE_PLAYS } from './playbook.js';
 import { DIFFICULTY, DIFFICULTY_ORDER } from './sim/difficulty.js';
 import { offenseArt, defenseArt } from './playart.js';
 import { createMenuNav } from './menunav.js';
 import { labelFor } from './input.js';
 import { standings, recordText, WEEKS, userGame } from './league.js';
+
+/** A football goalpost (not a net): the post up from the ground, the crossbar, and the two uprights. */
+const GOALPOST = '<svg viewBox="0 0 64 64" width="52" height="52" fill="none" stroke="#ffd23a" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-label="goalpost"><path d="M32 60V34M14 34h36M14 34V6M50 34V6"/></svg>';
 
 const RATING_NAMES = { speed: 'Speed', power: 'Power', arm: 'Arm', iron: 'Iron' };
 const FAMILY = { man: 'Man', zone: 'Zone', blitz: 'Blitz', run: 'Run stop' };
@@ -98,7 +102,7 @@ export function createUI(root, { save, handlers: h, project }) {
   }
   function render() {
     const page = nav.page;
-    const body = ({ title: titlePage, teams: teamsPage, season: seasonPage, locker: lockerPage, stats: statsPage, settings: settingsPage, help: helpPage, pause: pausePage, final: finalPage })[page]?.(nav.args);
+    const body = ({ title: titlePage, teams: teamsPage, practice: practicePage, season: seasonPage, locker: lockerPage, stats: statsPage, settings: settingsPage, help: helpPage, pause: pausePage, final: finalPage })[page]?.(nav.args);
     screen.className = `screen p-${page}`;
     screen.replaceChildren(body ?? el('div'));
     if (page && (dev.device === 'pad' || menu.active)) menu.show();
@@ -114,6 +118,7 @@ export function createUI(root, { save, handlers: h, project }) {
       el('div', { class: 'logo' }, el('b', {}, 'ROFL'), el('span', {}, 'Robot Football League')),
       el('div', { class: 'mlist' },
         item('Play Now', 'Exhibition: pick two teams', () => go('teams', { mode: 'exhibition' }), 'go'),
+        item('Practice', 'Run plays over and over: no clock, no score', () => go('practice')),
         item(s ? 'Season' : 'New Season', s ? seasonLine(s) : 'Seven weeks, the playoffs, the Gear Bowl', () => (s ? go('season') : go('teams', { mode: 'season' }))),
         item('Locker', fresh ? `${fresh} new` : 'The ball, your uniform, your dance', () => go('locker')),
         item('Stats', 'Your career numbers', () => go('stats')),
@@ -152,6 +157,28 @@ export function createUI(root, { save, handlers: h, project }) {
       el('div', { class: 'scroll body' }, el('h3', {}, 'Your team'), picks, opp,
         el('p', { class: 'dim' }, `Difficulty: ${DIFFICULTY[S().settings.difficulty].name} · ${S().settings.quarter}-minute quarters (Settings)`)),
       el('div', { class: 'sfoot' }, goBtn));
+  }
+
+  /** Practice: the team, offense or defense, where the ball goes, and (if wanted) what the computer runs against you. */
+  function practicePage() {
+    const P = S().practice, mine = teamById(S().team);
+    const set = (change) => { h.onClick?.(); Object.assign(P, change); save.save(); render(); };
+    const list = P.side === 'offense' ? DEFENSE_PLAYS : OFFENSE_PLAYS;
+    const call = list.some((x) => x.id === P.call) ? P.call : null;
+    const teams = el('div', { class: 'tchips' }, ...TEAMS.map((t) => el('button', { class: `chip${t.id === mine.id ? ' on' : ''}`, style: `--c1:${t.colors[0]}`, onClick: () => { h.onClick?.(); S().team = t.id; save.save(); render(); } }, t.name)));
+    const side = el('div', { class: 'seg' }, ...[['offense', 'Offense'], ['defense', 'Defense']].map(([k, n]) => el('button', { class: P.side === k ? 'on' : '', onClick: () => set({ side: k, call: null }) }, n)));
+    const spots = el('div', { class: 'seg' }, ...PRACTICE_SPOTS.map((x) => el('button', { class: P.spot === x.own ? 'on' : '', onClick: () => set({ spot: x.own }) }, x.label)));
+    const calls = el('div', { class: 'tchips' }, ...[{ id: null, name: 'Computer\'s choice' }, ...list].map((x) => el('button', { class: `chip${(x.id ?? null) === call ? ' on' : ''}`, style: '--c1:#39d0ff', onClick: () => set({ call: x.id }) }, x.name)));
+    const go = el('button', { class: 'pill go big', onClick: () => h.onPractice({ mine: mine.id, side: P.side, spot: P.spot, call }) }, 'Start practice');
+    return el('div', { class: 'page' }, head('Practice', 'title'),
+      el('div', { class: 'scroll body' },
+        el('p', { class: 'dim' }, 'Every play starts first and ten from the spot you pick, over and over. No clock, no score, and nothing counts toward your stats.'),
+        el('h3', {}, 'Your team'), teams,
+        el('h3', {}, 'You play'), side,
+        el('h3', {}, 'The ball starts at'), spots,
+        el('h3', {}, P.side === 'offense' ? 'The defense runs' : 'The offense runs'), calls,
+        el('p', { class: 'dim' }, 'Pick one play to run the same look every time, or leave it to the computer for a mix.')),
+      el('div', { class: 'sfoot' }, go));
   }
 
   function seasonPage() {
@@ -331,13 +358,14 @@ export function createUI(root, { save, handlers: h, project }) {
 
   function pausePage() {
     const item = (label, fn, cls = '') => el('button', { class: `mitem ${cls}`, onClick: () => { h.onClick?.(); fn(); } }, el('b', {}, label));
-    return el('div', { class: 'title' }, el('div', { class: 'logo small' }, el('b', {}, 'PAUSED')),
+    const practice = !!h.practicing?.();
+    return el('div', { class: 'title' }, el('div', { class: 'logo small' }, el('b', {}, practice ? 'PRACTICE' : 'PAUSED')),
       el('div', { class: 'mlist' },
         item('Resume', () => h.onResume(), 'go'),
-        item('Timeout', () => { h.onTimeout(); h.onResume(); }),
+        practice ? item('Change setup', () => h.onPracticeSetup()) : item('Timeout', () => { h.onTimeout(); h.onResume(); }),
         item('Settings', () => go('settings', { from: 'pause' })),
         item('How to Play', () => go('help', { from: 'pause' })),
-        el('button', { class: 'mitem', onClick: sure('Quit? It won\'t count. Again to quit', () => h.onQuit(), 'b') }, el('b', {}, 'Quit game'))));
+        el('button', { class: 'mitem', onClick: practice ? () => { h.onClick?.(); h.onQuit(); } : sure('Quit? It won\'t count. Again to quit', () => h.onQuit(), 'b') }, el('b', {}, practice ? 'Quit practice' : 'Quit game'))));
   }
 
   function finalPage({ g, user, fresh = [], seasonNote = null }) {
@@ -402,7 +430,7 @@ export function createUI(root, { save, handlers: h, project }) {
       el('p', {}, p.tip ?? '')));
     list.forEach((p, i) => {
       const art = call.cards[i].querySelector('.art');
-      art.innerHTML = o.side === 'offense' ? (p.formation && p.kind !== 'punt' && p.kind !== 'fieldGoal' ? offenseArt(p, p.kind === 'pass' ? o.receivers : {}) : `<div class="sp">${p.kind === 'punt' ? '🦶' : p.kind === 'fieldGoal' ? '🥅' : p.kind === 'kneel' ? '⏱' : '⏹'}</div>`) : defenseArt(p);
+      art.innerHTML = o.side === 'offense' ? (p.formation && p.kind !== 'punt' && p.kind !== 'fieldGoal' ? offenseArt(p, p.kind === 'pass' ? o.receivers : {}) : `<div class="sp">${p.kind === 'punt' ? '🦶' : p.kind === 'fieldGoal' ? GOALPOST : p.kind === 'kneel' ? '⏱' : '⏹'}</div>`) : defenseArt(p);
     });
     callEl.replaceChildren(
       el('div', { class: 'chead' },

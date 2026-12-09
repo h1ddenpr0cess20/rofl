@@ -20,6 +20,9 @@ npm run sim   # computer-vs-computer games, with league-wide box-score averages
 - **Eight teams**, each with its own colors, field paint, crowd and ratings (speed, power, arm, iron), and its own
   leaning toward the run or the pass.
 - **Exhibition**: pick your team and your opponent, home or away.
+- **Practice**: run plays over and over with no clock, no score and nothing counted toward your stats. Pick your team,
+  offense or defense, where the ball starts (own 25 to the goal line), and the one play the computer runs against you,
+  or leave it to the computer for a mix. Every snap is first and ten from that spot.
 - **Season**: seven weeks against the league, the top four into the playoffs, and the Gear Bowl for the title.
   Sim a week if you would rather not play it.
 - **Rules**: four quarters, downs and distance, first downs, the clock and its runoff, timeouts, the two-minute

@@ -97,7 +97,12 @@ export function createBallView(GFX, scene) {
       const left = a.T - a.t;
       if (to && left < 0.3) {
         const w = 1 - left / 0.3, k = w * w * (3 - 2 * w);
-        x += (to.at.x - x) * k; y += (to.at.y - y) * k; z += (to.at.z - z) * k;
+        // (Not far: if the catch is not made it drops where it was coming down, not out of the hands it was pulled to.
+        // A catch that is made is eased in the rest of the way once it is his.)
+        let dx = (to.at.x - x) * k, dy = (to.at.y - y) * k, dz = (to.at.z - z) * k;
+        const m = Math.hypot(dx, dy, dz);
+        if (m > 0.4) { dx *= 0.4 / m; dy *= 0.4 / m; dz *= 0.4 / m; }
+        x += dx; y += dy; z += dz;
       }
     } else if (b.mode === 'tee') {
       // On the kicking tee: stood on its tip, leaning back a touch, laces away from the kicker.
@@ -121,7 +126,7 @@ export function createBallView(GFX, scene) {
       const foot = kicker && b.air.kind === 'punt' ? squad?.footOf?.(kicker) : null;
       if (foot) last = [foot.x, foot.y + 0.1, foot.z];
       gap.set(last[0] - x, last[1] - y, last[2] - z);
-      if (gap.length() > 3) gap.set(0, 0, 0);
+      if (gap.length() > 8) gap.set(0, 0, 0);
       easeT = 0.3;
     }
     was = now;

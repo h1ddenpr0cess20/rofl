@@ -84,6 +84,13 @@ const handlers = {
     const a = teamById(mine), b = teamById(theirs);
     play({ teams: home ? [a, b] : [b, a], user: home ? 0 : 1, mode: 'exhibition' });
   },
+  onPractice({ mine, side, spot, call }) {
+    const a = teamById(mine), b = TEAMS.find((t) => t.id !== mine);
+    play({ teams: [a, b], user: 0, mode: 'practice', practice: { side, spot, call } });
+  },
+  // Back to the practice setup from the pause menu (the same practice, set up again).
+  onPracticeSetup() { game.quit(); ui.go('practice'); music.scene('menu'); demo(); },
+  practicing: () => game.practicing,
   onNewSeason(team, next = false) {
     const year = next && S().season ? S().season.year + 1 : 1;
     if (next && S().season?.champion) S().stats.seasons++;
@@ -188,12 +195,12 @@ function showcaseTick(dt, time) {
 
 // ——— a game of the player's
 let current = null;
-function play({ teams, user, mode, playoff = false }) {
+function play({ teams, user, mode, playoff = false, practice = null }) {
   current = { teams, user, mode };
   music.scene('game');
   ui.go(null);
   shown = null;
-  game.start({ teams, user, mode, playoff });
+  game.start({ teams, user, mode, playoff, practice });
 }
 
 let finalInfo = null;

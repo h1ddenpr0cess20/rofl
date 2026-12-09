@@ -57,6 +57,26 @@ function firstDown(g, team, spot, x = 0) {
   g.next = 'scrimmage';
 }
 
+/**
+ * Practice: the ball put down for `team`, first and ten, at its own `own` yard line (0 to 100, from its own goal line).
+ * Nothing else changes: the score, the clock and the quarter are the game's, and stay as they were.
+ */
+export function setPractice(g, team, own) {
+  const dir = g.dirOf[team];
+  firstDown(g, team, dir > 0 ? own : FIELD.goal - own, 0);
+  g.runoff = 0;
+}
+
+const RUNNING = ['score', 'quarter', 'clock', 'period', 'timeouts', 'warned', 'box', 'log', 'drive', 'runoff', 'over', 'winner'];
+/**
+ * Practice: remembers what the game was keeping (the score, the clock, the stats); the function it returns puts all of
+ * it back, so a play can be scored for its result (the text, the first down) and leave no mark.
+ */
+export function keepRunning(g) {
+  const saved = JSON.stringify(Object.fromEntries(RUNNING.map((k) => [k, g[k]])));
+  return () => Object.assign(g, JSON.parse(saved));
+}
+
 /** Yards to go for a first down (or to the goal line: "& goal"). */
 export const distanceOf = (g) => Math.max(1, Math.round(Math.abs(g.firstAt - g.los) * 10) / 10);
 export const goalToGo = (g) => g.firstAt === FIELD.goal || g.firstAt === 0;

@@ -21,23 +21,26 @@ export function steer(p, tx, ty, dt, frac = 1, arrive = true) {
 }
 
 /** Steers `p` along the direction (ux, uy) (a unit vector, or shorter to go slower) at up to `frac` of top speed. */
-export function drive(p, ux, uy, dt, frac = 1) {
+export function drive(p, ux, uy, dt, frac = 1, boost = 1) {
   const top = p.a.spd * frac * (p.slow > 0 ? 0.6 : 1);
-  accelerate(p, ux * top, uy * top, dt);
+  accelerate(p, ux * top, uy * top, dt, boost);
 }
 
-/** Changes `p`'s velocity toward (wx, wy) as fast as his acceleration allows (a cut costs more than a straight run). */
-export function accelerate(p, wx, wy, dt) {
+/**
+ * Changes `p`'s velocity toward (wx, wy) as fast as his acceleration allows (a cut costs more than a straight run).
+ * `boost` multiplies the acceleration: the player's own man gets some, so the stick answers at once.
+ */
+export function accelerate(p, wx, wy, dt, boost = 1) {
   const dvx = wx - p.vx, dvy = wy - p.vy, dv = len(dvx, dvy);
   // Turning hard at speed is slower than speeding up in a straight line.
   const speed = len(p.vx, p.vy);
   const along = speed > 0.5 ? (p.vx * wx + p.vy * wy) / (speed * (len(wx, wy) || 1)) : 1;
-  const acc = p.a.acc * (along < 0.3 ? 0.75 : 1) * dt;
+  const acc = p.a.acc * boost * (along < 0.3 ? 0.75 : 1) * dt;
   if (dv <= acc) { p.vx = wx; p.vy = wy; } else { p.vx += (dvx / dv) * acc; p.vy += (dvy / dv) * acc; }
 }
 
 /** Stands `p` still (bleeding off speed). */
-export function halt(p, dt) { accelerate(p, 0, 0, dt); }
+export function halt(p, dt, boost = 1) { accelerate(p, 0, 0, dt, boost); }
 
 /** Moves everyone by their velocity, turns them to face it, and keeps them apart. */
 export function integrate(players, dt) {

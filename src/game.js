@@ -10,8 +10,8 @@
 import { createPlay } from './sim/play.js';
 import { playOptions } from './sim/game.js';
 import { callOffense, callDefense, wantsTimeout } from './sim/coach.js';
-import { createMatch, applyResult, beforeSnap, callTimeout, downText, clockText, quarterText, yardsToGoal } from './rules.js';
-import { OFFENSE_PLAYS, DEFENSE_PLAYS, SPECIAL_PLAYS, offensePlay, routeOf } from './playbook.js';
+import { createMatch, applyResult, beforeSnap, callTimeout, downText, clockText, quarterText, yardsToGoal, setPractice, keepRunning } from './rules.js';
+import { OFFENSE_PLAYS, DEFENSE_PLAYS, SPECIAL_PLAYS, offensePlay, defensePlay, routeOf } from './playbook.js';
 import { DIFFICULTY } from './sim/difficulty.js';
 import { spotName, FIELD } from './field.js';
 import { finishFor } from './progress.js';
@@ -24,7 +24,7 @@ export function createGame(ctx) {
   const { squad, ballView, stadium, director, sfx, ui, input } = ctx;
   const G = {
     phase: 'idle', g: null, play: null, opts: null, calls: null, user: null, mode: 'demo', season: null,
-    t: 0, seenEvents: 0, banner: null, after: null, meter: null, cheer: 0, onFinal: null, cpuSnapAt: 0, paused: false, then: null,
+    practice: null, t: 0, seenEvents: 0, banner: null, after: null, meter: null, cheer: 0, onFinal: null, cpuSnapAt: 0, paused: false, then: null,
   };
 
   const userTeam = () => G.user;
@@ -38,10 +38,12 @@ export function createGame(ctx) {
   };
 
   /** Starts a game. `teams` [home, away]; `user` the index of the player's team, or null for the computer on both. */
-  function start({ teams, user = null, mode = 'exhibition', playoff = false, season = null }) {
+  function start({ teams, user = null, mode = 'exhibition', playoff = false, season = null, practice = null }) {
     const s = ctx.save.data.settings;
     G.g = createMatch({ teams, user, quarter: mode === 'demo' ? 3 : s.quarter, playoff });
     G.user = user; G.mode = mode; G.season = season;
+    // Practice: the ball is put down on the same spot, first and ten, after every play; no clock, no score, no stats.
+    G.practice = mode === 'practice' && user !== null ? { side: practice?.side === 'defense' ? 'defense' : 'offense', spot: practice?.spot ?? 25, call: practice?.call ?? null } : null;
     G.diff = user === null ? undefined : DIFFICULTY[s.difficulty];
     G.paused = false; G.then = null; G.lastText = '';
     ballView.show(true);
@@ -54,8 +56,14 @@ export function createGame(ctx) {
   }
 
   // ——— between plays
+  /** Practice: the ball back on the spot, the player's side with it (or the other's, when he is practicing his defense). */
+  function practiceSpot() {
+    setPractice(G.g, G.practice.side === 'offense' ? G.user : 1 - G.user, G.practice.spot);
+  }
+
   function nextPlay() {
     const g = G.g;
+    if (G.practice) practiceSpot();
     if (g.over) return final();
     // The computer's timeouts.
     for (const team of [0, 1]) {
@@ -74,8 +82,9 @@ export function createGame(ctx) {
     const off = g.possession;
     // The calls: the computer's side now; the player's on the call screen.
     const cpuOff = off !== G.user, cpuDef = 1 - off !== G.user;
-    const offCall = cpuOff ? callOffense(g) : null;
-    const defCall = cpuDef ? callDefense(g) : null;
+    // (In practice the computer can be told what to run: the play the player picked to practice against.)
+    const offCall = cpuOff ? (G.practice && offensePlay(G.practice.call)) || callOffense(g) : null;
+    const defCall = cpuDef ? (G.practice && defensePlay(G.practice.call)) || callDefense(g) : null;
     if (G.user === null) return setup(offCall, defCall);
     G.phase = 'call';
     G.calls = { off: offCall, def: defCall };
@@ -84,7 +93,7 @@ export function createGame(ctx) {
       side, pat: g.next === 'pat', situation: situation(), last: G.lastText,
       offense: OFFENSE_PLAYS, defense: DEFENSE_PLAYS, special: specialsFor(),
       receivers: receiverLabels(),
-      timeouts: g.timeouts[G.user],
+      timeouts: G.practice ? 0 : g.timeouts[G.user],
       onTimeout: () => { if (callTimeout(g, G.user)) { sfx.whistle(); hudUpdate(); say(`Timeout, ${teamOf(G.user).name}`, 'info'); } },
       onPick: (play) => {
         ui.hideCall();
@@ -103,6 +112,7 @@ export function createGame(ctx) {
 
   function situation() {
     const g = G.g, off = g.possession;
+    if (G.practice) return `Practice · ${downText(g)} at the ${spotName(g.los, g.dirOf[off])}`;
     if (g.next === 'pat') return `${teamOf(off).name}: try after the touchdown`;
     return `${downText(g)} at the ${spotName(g.los, g.dirOf[off])} · ${quarterText(g)} ${clockText(g.clock)}`;
   }
@@ -167,7 +177,7 @@ export function createGame(ctx) {
     // (On a touch screen the buttons say what they do.)
     if (input.device === 'touch') return '';
     if (G.phase === 'kick') return G.meter.state === 'ready' ? `${L('south')}: start the kick meter · ${L('aim')}: aim` : `${L('south')}: kick!`;
-    if (opts.off === G.user && opts.kind === 'scrimmage') return `${L('south')}: hike`;
+    if (opts.off === G.user && opts.kind === 'scrimmage') return `${L('south')}: hike${G.calls?.off?.kind === 'pass' ? ' · then throw to a receiver' : ''}`;
     if (opts.off !== G.user && opts.kind !== 'kickoff') return `${L('east')}: switch player · ${L('south')}: dive or jump`;
     return '';
   }
@@ -190,6 +200,16 @@ export function createGame(ctx) {
     }
     if (me && c === me) return [{ name: 'south', label: 'SPIN' }, { name: 'east', label: 'STIFF' }];
     return [{ name: 'south', label: 'DIVE' }, { name: 'east', label: 'SWITCH' }];
+  }
+
+  /**
+   * Runs the play `dt` forward in steps no longer than 1/30 s, as the games are checked at: a long frame is not one
+   * big step (a robot would cross half a yard in it, through a tackle or past the spot a pass is thrown at). A button
+   * pressed is acted on in the first of them.
+   */
+  function stepPlay(p, dt, input) {
+    const n = Math.max(1, Math.ceil(dt * 30 - 1e-6)), h = dt / n;
+    for (let i = 0; i < n && !(i > 0 && p.done && input); i++) p.step(h, i === 0 ? input : input && { ...input, action: null });
   }
 
   // ——— the frame
@@ -256,6 +276,9 @@ export function createGame(ctx) {
           if (G.opts.kind === 'scrimmage') sfx.hut(1);
           G.phase = 'live'; G.t = 0;
           G.hinted = false; ui.hint('');
+          // A pass: say how to throw it, until it is thrown (the numbers are over the receivers' heads).
+          G.throwHint = userOff && G.opts.kind === 'scrimmage' && G.calls.off?.kind === 'pass' && input.device !== 'touch';
+          if (G.throwHint) ui.hint(`${input.label('t1')} ${input.label('t2')} ${input.label('t3')} ${input.label('t4')}: throw to that receiver (the button over his head) · he runs to the ball, ${input.label('move')} to steer`);
           ui.meter(null);
         }
         break;
@@ -264,14 +287,15 @@ export function createGame(ctx) {
         const p = G.play;
         let action = null;
         for (const b of controls.pressed) action = actionFor(b) ?? action;
-        p.step(dt, { move, sprint: controls.sprint, action });
+        stepPlay(p, dt, { move, sprint: controls.sprint, action });
         events();
+        if (G.throwHint && (p.ball.thrown || p.flags.run || p.done)) { G.throwHint = false; ui.hint(''); }
         if (p.done) { G.phase = 'after'; G.t = 0; whistle(); }
         ui.touch(touchFor());
         break;
       }
       case 'after': {
-        G.play.step(dt, null);
+        stepPlay(G.play, dt, null);
         events();
         const long = G.after?.long ?? 0;
         if (G.t > AFTER + long) finishPlay();
@@ -350,9 +374,12 @@ export function createGame(ctx) {
     const dir = G.opts?.dir ?? facing();
     if (kind === 'fieldGoal') return dir;
     if (kind === 'kickoff' || kind === 'punt') {
-      const c = p?.ball.carrier;
-      const returned = c && c.team !== p.off && p.ball.mode === 'held';
-      return returned ? facing() : dir;
+      // The player who is to return it watches from behind his own team the whole way. (From behind the kicker until
+      // he caught it, the camera then swung 180 degrees and the stick, which goes the way the camera looks, with it:
+      // a direction held through the catch sent him back the way he came.) The one who kicks it, and the demo, watch
+      // from behind the kicker.
+      const off = p?.off ?? G.opts?.off;
+      return G.user !== null && off !== G.user ? facing() : dir;
     }
     return facing();
   }
@@ -422,7 +449,11 @@ export function createGame(ctx) {
     const p = G.play;
     const wasNext = g.next;
     const before = { off: g.possession, down: g.down, score: [...g.score], quarter: g.quarter, period: g.period };
+    const unscored = G.practice ? keepRunning(g) : null;
     const out = applyResult(g, p.result, p.kind === 'kickoff' ? null : G.calls.off);
+    // Practice: the play is read for its result (the text, the first down) and then un-scored: the ball goes back on the
+    // spot, and the score, the clock and the stats are as they were.
+    if (unscored) { unscored(); practiceSpot(); }
     director.mode = 'field';
     const kind = out.scored?.how;
     if (kind === 'TD') { if (!G.tdShown) say('TOUCHDOWN!', 'big'); }
@@ -439,8 +470,11 @@ export function createGame(ctx) {
     ui.ticker(out.text);
     G.lastText = out.text;
     hudUpdate();
-    // Give the banner its moment, then the next play.
-    G.phase = 'break'; G.t = 0; G.breakFor = out.scored ? 1.3 : 0.25;
+    // Give the banner its moment, then the next play: the call screen (or the next snap) must not come up over it, so the
+    // wait is as long as the banner is up (ui.js: 1.9 s for a big one, 1.5 for the rest) and a beat to read it. The
+    // demo behind the menus shows none.
+    const bannerFor = out.scored || (out.big && out.text.length <= 18) ? 2.1 : 1.7;
+    G.phase = 'break'; G.t = 0; G.breakFor = G.user === null ? 0.25 : bannerFor;
     // The play ran the clock out (or under two minutes): say so before the next one.
     if (!g.over && (g.quarter !== before.quarter || g.period !== before.period || (g.period === 'overtime' && g.clock === g.quarterLength))) G.then = breakText(before.quarter, g);
     else if (out.warning) G.then = 'Two-minute warning';
@@ -459,8 +493,9 @@ export function createGame(ctx) {
     score ??= g.score;
     const home = teamOf(0), away = teamOf(1);
     const flag = g.next === 'pat' ? 'Try' : g.next === 'kickoff' ? 'Kickoff' : `${downText(g)} · ${spotName(g.los, g.dirOf[g.possession])}`;
-    ui.scorebug({ home, away, score, quarter: quarterText(g), clock: clockText(g.clock), down: flag, ball: g.possession, timeouts: g.timeouts, user: G.user });
-    stadium.scoreboard({ home, away, score, quarter: quarterText(g), clock: clockText(g.clock), down: flag, ball: g.possession });
+    const quarter = G.practice ? 'Practice' : quarterText(g), clock = G.practice ? '' : clockText(g.clock);
+    ui.scorebug({ home, away, score, quarter, clock, down: flag, ball: g.possession, timeouts: G.practice ? [0, 0] : g.timeouts, user: G.user });
+    stadium.scoreboard({ home, away, score, quarter, clock, down: flag, ball: g.possession });
   }
 
   function final() {
@@ -484,6 +519,7 @@ export function createGame(ctx) {
     G, start, update,
     get phase() { return G.phase; },
     get match() { return G.g; },
+    get practicing() { return !!G.practice; },
     /** Stops the game where it is (the menus over it). */
     pause(on) { G.paused = on; },
     /** The hint at the bottom again (the player picked up the pad, or put it down). */
@@ -491,7 +527,7 @@ export function createGame(ctx) {
     quit() { G.g = null; G.play = null; G.phase = 'idle'; squad.hide(); ballView.show(false); stadium.lines(null, null); ui.hud(false); ui.touch([]); ui.markers([]); ui.hideCall(); ui.meter(null); },
     timeout() {
       const g = G.g;
-      if (!g || G.user === null || G.phase === 'live' || G.phase === 'after' || g.over) return;
+      if (!g || G.user === null || G.practice || G.phase === 'live' || G.phase === 'after' || g.over) return;
       if (callTimeout(g, G.user)) { sfx.whistle(); hudUpdate(); say(`Timeout, ${teamOf(G.user).name}`, 'info'); }
     },
     set onFinal(fn) { G.onFinal = fn; },

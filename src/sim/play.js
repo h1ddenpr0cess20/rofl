@@ -21,6 +21,7 @@ const TOUCHBACK = { kickoff: 25, punt: 20, int: 20 };
 /** A gaussian-ish number, mean 0, sd about 1, from `rnd`. */
 const gauss = (rnd) => { let s = 0; for (let i = 0; i < 6; i++) s += rnd(); return (s - 3) / 0.7071; };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const USER_PUSH = 1.7, USER_CUT = 2.6, USER_STOP = 2.6; // how much more the player's own man accelerates (body.js `accelerate`)
 
 /**
  * @param {object} o
@@ -329,7 +330,9 @@ export function createPlay(o) {
     for (let i = r.ri; i < r.route.length && left > 0; i++) {
       const [tx, ty] = r.route[i], d = len(tx - x, ty - y);
       if (d >= left) return [x + (tx - x) * (left / d), y + (ty - y) * (left / d)];
-      x = tx; y = ty; left -= d;
+      // He slows into a sharp break (followPath), which costs him ground.
+      const f = exitFactor(r, x, y, tx, ty, r.route[i + 1], i === r.route.length - 1);
+      x = tx; y = ty; left -= d + (1 - f) * 1.8;
     }
     if (r.sit || left <= 0) return [x, y];
     const a = r.route[r.route.length - 1], b = r.route[r.route.length - 2] ?? [r.x, r.y];
@@ -660,7 +663,14 @@ export function createPlay(o) {
       const rj = rb.job;
       if (play.t >= (rj.handoff ?? 0.6) && !play.flags.handed) {
         play.flags.handed = true;
-        if (offCall.pitch) { airBall({ from: [q.x, q.y], to: ahead(rb, 0.45), T: 0.45, peak: 0.5, kind: 'pitch', target: rb, passer: q }); }
+        // Out of arm's reach (a back on a wide path is yards from his quarterback when the handoff is due) it goes
+        // across as a quick flip rather than appearing in the back's arms.
+        const gap = dist(q, rb), T = offCall.pitch ? 0.45 : clamp(gap / 20, 0.1, 0.22);
+        if (offCall.pitch || gap > 1.7) {
+          airBall({ from: [q.x, q.y], to: ahead(rb, T), T, peak: 0.5, kind: 'pitch', target: rb, passer: q });
+          // (A handoff is a run from the moment it goes: the defense does not wait for the ball to get there.)
+          if (!offCall.pitch) flagRun();
+        }
         else { give(rb, 'handoff'); flagRun(); }
         if (user === off) control(rb);
       }
@@ -715,14 +725,34 @@ export function createPlay(o) {
     else halt(q, dt);
   }
 
+  /** How much of his speed a man keeps through the point (tx, ty), coming from (x, y) toward `next`: 0 to stop (the end of a route he sits down at), up to 1 on a straight line. */
+  function exitFactor(p, x, y, tx, ty, next, last) {
+    if (last) return p.sit ? 0 : 1;
+    if (!next) return 1;
+    const ix = tx - x, iy = ty - y, ox = next[0] - tx, oy = next[1] - ty;
+    const c = (ix * ox + iy * oy) / ((len(ix, iy) * len(ox, oy)) || 1);
+    return clamp((c + 0.2) / 1.2, 0.25, 1);
+  }
+
   function followPath(p, pts, dt, frac = 1, key = 'ri') {
     if (p[key] === undefined) p[key] = 0;
     const i = p[key];
     if (i >= pts.length) return false;
     const [tx, ty] = pts[i];
-    // A cut costs speed: slow a little into a sharp break.
-    steer(p, tx, ty, dt, frac, i === pts.length - 1 && p.sit);
-    if (len(tx - p.x, ty - p.y) < 0.8) p[key] = i + 1;
+    const d = len(tx - p.x, ty - p.y);
+    // A cut costs speed: he brakes into a sharp break (or a stop) early enough to make it, as fast as his legs slow him,
+    // and comes out of it at a speed that fits the turn. Running through it at full speed, he would overshoot by yards
+    // and the ball (thrown at where the route goes) would land nowhere near him.
+    const last = i === pts.length - 1;
+    const exitF = exitFactor(p, p.x, p.y, tx, ty, pts[i + 1], last);
+    let f = frac;
+    if (exitF < 1) {
+      const top = p.a.spd * (p.slow > 0 ? 0.6 : 1);
+      const ok = exitF * p.a.spd * frac + Math.sqrt(2 * p.a.acc * 0.7 * Math.max(0, d - 0.5));
+      f = Math.min(frac, Math.max(0.15, ok / top));
+    }
+    steer(p, tx, ty, dt, f, last && p.sit);
+    if (d < 0.8) p[key] = i + 1;
     return true;
   }
 
@@ -1132,10 +1162,24 @@ export function createPlay(o) {
     const sprint = !!input?.sprint && play.turbo > 0.02;
     if (sprint && ml > 0.1) play.turbo = Math.max(0, play.turbo - dt * 0.42); else play.turbo = Math.min(1, play.turbo + dt * 0.16);
     const frac = (sprint ? 1.02 : 0.86) * Math.min(1, ml);
-    if (ml > 0.1) drive(p, m[0] / ml, m[1] / ml, dt, frac);
+    // The pass thrown to him: unless he is steered, he runs to where it comes down (the player does not have to know to);
+    // steering him, the stick has the say and the ball a pull on it.
+    const a = ball.mode === 'air' && ball.air.kind === 'pass' && p.chasing && ball.air.target === p ? ball.air : null;
+    if (a) {
+      const dx = a.x1 - p.x, dy = a.y1 - p.y, d = len(dx, dy) || 1;
+      if (ml <= 0.1) { drive(p, dx / d, dy / d, dt, Math.min(1.02, 0.3 + d * 0.5), USER_PUSH); p.moved = true; return; }
+      const sx = m[0] / ml + (dx / d) * 0.6, sy = m[1] / ml + (dy / d) * 0.6, sl = len(sx, sy) || 1;
+      drive(p, sx / sl, sy / sl, dt, frac, USER_PUSH); p.moved = true; return;
+    }
+    if (ml > 0.1) {
+      // The stick answers at once: his own man gets off the mark quickly, and a stop, a reversal or a cut bites (the
+      // computer's players take the engine's slower acceleration; his top speed is the same).
+      const speed = len(p.vx, p.vy), along = speed > 0.5 ? (p.vx * m[0] + p.vy * m[1]) / (speed * ml) : 1;
+      drive(p, m[0] / ml, m[1] / ml, dt, frac, along < 0.6 ? USER_CUT : USER_PUSH);
+    }
     // The quarterback takes his drop by himself, until the player moves him.
     else if (p.job?.job === 'qb' && p.job.drop && (p.di ?? 0) < p.job.drop.length && !p.moved) followPath(p, p.job.drop, dt, 0.8, 'di');
-    else halt(p, dt);
+    else halt(p, dt, USER_STOP);
     if (ml > 0.1) p.moved = true;
   }
 
