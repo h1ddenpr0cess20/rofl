@@ -663,7 +663,10 @@ export function createPlay(o) {
       const rj = rb.job;
       if (play.t >= (rj.handoff ?? 0.6) && !play.flags.handed) {
         play.flags.handed = true;
-        if (offCall.pitch) { airBall({ from: [q.x, q.y], to: ahead(rb, 0.45), T: 0.45, peak: 0.5, kind: 'pitch', target: rb, passer: q }); }
+        // Out of arm's reach (a back on a wide path is yards from his quarterback when the handoff is due) it goes
+        // across as a quick flip rather than appearing in the back's arms.
+        const gap = dist(q, rb), T = offCall.pitch ? 0.45 : clamp(gap / 11, 0.18, 0.4);
+        if (offCall.pitch || gap > 1.7) airBall({ from: [q.x, q.y], to: ahead(rb, T), T, peak: 0.5, kind: 'pitch', target: rb, passer: q });
         else { give(rb, 'handoff'); flagRun(); }
         if (user === off) control(rb);
       }

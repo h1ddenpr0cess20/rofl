@@ -360,9 +360,12 @@ export function createGame(ctx) {
     const dir = G.opts?.dir ?? facing();
     if (kind === 'fieldGoal') return dir;
     if (kind === 'kickoff' || kind === 'punt') {
-      const c = p?.ball.carrier;
-      const returned = c && c.team !== p.off && p.ball.mode === 'held';
-      return returned ? facing() : dir;
+      // The player who is to return it watches from behind his own team the whole way. (From behind the kicker until
+      // he caught it, the camera then swung 180 degrees and the stick, which goes the way the camera looks, with it:
+      // a direction held through the catch sent him back the way he came.) The one who kicks it, and the demo, watch
+      // from behind the kicker.
+      const off = p?.off ?? G.opts?.off;
+      return G.user !== null && off !== G.user ? facing() : dir;
     }
     return facing();
   }
