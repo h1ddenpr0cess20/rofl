@@ -238,6 +238,8 @@ let time = 0, started = false;
 /** A menu open: the controller and the arrow keys move its highlight, press it and go back; Start pauses and resumes. */
 function menus(dt) {
   const { step, pressed } = input.menu(dt);
+  // (A controller can start the sound too, where the browser lets it.)
+  if (pressed.length) music.audio.wake();
   if (step) ui.menu.step(step[0], step[1]);
   for (const b of pressed) {
     if (b === 'south') ui.menu.press();
