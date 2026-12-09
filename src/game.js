@@ -326,6 +326,14 @@ export function createGame(ctx) {
       const behind = (y - me.y) * f;
       if (behind > 2) { y -= f * Math.min(behind - 2, 16); x = x * 0.7 + me.x * 0.3; }
     }
+    // Covering a kick of his own: once it is away, the camera runs with the player's man rather than the ball, the
+    // ball at most a few yards ahead of him, so he is never left behind the picture.
+    const covering = me && G.phase === 'live' && G.user === p.off && (p.kind === 'kickoff' || p.kind === 'punt') && b.kicked && b.carrier !== me;
+    if (covering) {
+      const lead = Math.max(-4, Math.min(3, (y - me.y) * f));
+      y = me.y + f * lead; x = me.x * 0.6 + x * 0.4;
+      director.mode = 'field'; director.defense = true;
+    }
     if (director.mode === 'kick' && (b.mode === 'held' && b.carrier && p.t > 1.5)) director.mode = 'field';
     // The ball changing ends on a kick: cut round to behind the player's side.
     const turned = f !== director.facing && G.phase === 'live';
