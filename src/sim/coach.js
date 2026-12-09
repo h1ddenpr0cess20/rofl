@@ -62,9 +62,9 @@ export function callOffense(g, rnd = Math.random) {
   if (togo <= 1 && (down >= 3 || ytg <= 2) && rnd() < 0.45) return offensePlay('sneak');
 
   // How likely a run, from the team's own lean, moved by the situation.
-  let run = t.run;
+  let run = t.run + 0.1;
   if (togo <= 2) run += 0.25;
-  else if (togo >= 8) run -= down >= 3 ? 0.4 : 0.2;
+  else if (togo >= 8 && down >= 2) run -= down >= 3 ? 0.4 : 0.15;
   if (down === 1 && togo >= 10) run += 0.05;
   if (secondHalf && lead > 7 && game < 420) run += 0.25; // protect the lead, run the clock
   if (lead < 0 && game < 300) run -= 0.25 + Math.min(0.3, -lead / 40);

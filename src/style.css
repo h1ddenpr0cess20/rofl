@@ -81,6 +81,7 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 .call { position: absolute; inset: 0; display: flex; flex-direction: column; background: linear-gradient(rgba(3,6,14,.55), rgba(3,6,14,.92) 30%); padding: 64px 14px 10px; z-index: 2; }
 .chead { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .csit { display: grid; } .csit b { font-size: 20px; font-weight: 900; text-transform: uppercase; letter-spacing: .06em; } .csit span { color: var(--gold); font-weight: 700; }
+.clast { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
 .cgrid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; align-content: start; }
 .pcard { display: grid; gap: 3px; text-align: left; background: rgba(12, 18, 36, .92); border: 2px solid var(--line); border-radius: 12px; padding: 8px; }
 .pcard.focus, .pcard:hover { border-color: var(--gold); box-shadow: 0 0 0 2px rgba(255,210,58,.25); }
@@ -96,9 +97,9 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
 .playart .drop { fill: none; stroke: rgba(255,255,255,.5); stroke-width: .3; stroke-dasharray: .5 .5; }
 .playart .block { fill: none; stroke: #fff; stroke-width: .35; }
 .playart .check { fill: none; stroke: #39d0ff; stroke-width: .25; }
-.playart .o { fill: #fff; } .playart .o.ghost { fill: rgba(255,255,255,.35); } .playart .o.target { fill: #39d0ff; }
-.playart .lbl { font: 900 1.4px sans-serif; fill: #001; text-anchor: middle; dominant-baseline: central; }
-.playart .d { font: 900 2.8px sans-serif; paint-order: stroke; stroke: #0b2a12; stroke-width: .5px; fill: #ff5a4a; text-anchor: middle; dominant-baseline: central; }
+.playart .o { fill: #fff; stroke: #0b2a12; stroke-width: .25; } .playart .o.ghost { fill: rgba(255,255,255,.35); } .playart .o.target { fill: #39d0ff; }
+.playart .lbl { font: 900 2.1px sans-serif; fill: #001; text-anchor: middle; dominant-baseline: central; }
+.playart .d { font: 900 2.5px sans-serif; paint-order: stroke; stroke: #0b2a12; stroke-width: .5px; fill: #ff5a4a; text-anchor: middle; dominant-baseline: central; }
 .playart .zone.deep { fill: rgba(57,140,255,.35); stroke: #3a8cff; stroke-width: .2; }
 .playart .zone.under { fill: rgba(255,210,58,.3); stroke: #ffd23a; stroke-width: .2; }
 .playart .man { fill: none; stroke: #ff5a4a; stroke-width: .3; stroke-dasharray: .4 .4; }
@@ -205,7 +206,30 @@ h3 { margin: 16px 0 8px; font-size: 12px; text-transform: uppercase; letter-spac
   .title .logo b { font-size: clamp(48px, 11vw, 96px); }
   .title .foot { grid-column: 1 / -1; }
   .screen { overflow-y: auto; align-items: safe center; }
+  /* The play cards: the drawing shorter and the name beside the tag, the tip left out, so a row shows whole. */
+  .call { padding-top: 52px; }
+  .chead { margin-bottom: 6px; }
+  .cgrid { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; }
+  .pcard { padding: 6px; }
+  .pcard .art { aspect-ratio: 42 / 24; }
+  .pcard p { display: none; }
+  .pcard b { font-size: 14px; }
+  .cfoot { display: none; }
   .mlist { gap: 6px; }
   .mitem { padding: 7px 14px; }
   .mitem b { font-size: 15px; }
 }
+
+.armed { border-color: #ff5a4a !important; box-shadow: 0 0 0 2px rgba(255,90,74,.35); }
+
+/* The controls on the help page: keyboard and controller side by side. */
+.controls { width: 100%; border-collapse: collapse; font-size: 14px; margin-bottom: 4px; }
+.controls th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--dim, #9aa4b2); padding: 4px 8px; }
+.controls kbd { font-size: 13px; }
+.controls td { padding: 6px 8px; border-top: 1px solid rgba(255,255,255,.07); }
+.controls td:nth-child(2), .controls td:nth-child(3), .controls th:nth-child(2), .controls th:nth-child(3) { width: 26%; white-space: nowrap; }
+@media (max-width: 560px) { .controls { font-size: 13px; } .controls td:nth-child(2), .controls td:nth-child(3) { white-space: normal; } }
+
+/* The menus' highlight, moved by a controller or the arrow keys. */
+.screen .padfocus { outline: 3px solid var(--gold); outline-offset: 2px; box-shadow: 0 0 0 6px rgba(255,210,58,.22); }
+.screen .padfocus:focus { outline: 3px solid var(--gold); }

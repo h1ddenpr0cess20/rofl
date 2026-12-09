@@ -89,6 +89,9 @@ export function beforeSnap(g) {
       g.log.push({ type: 'warning', text: 'Two-minute warning' });
       return 'warning';
     }
+    // The huddle's time is the offense's, in the time of possession.
+    const used = Math.min(g.runoff, Math.max(0, g.clock));
+    if (g.next === 'scrimmage') g.box[g.possession].top += used;
     g.clock -= g.runoff; g.runoff = 0;
     if (g.clock <= 0) { g.clock = 0; endQuarter(g); return false; }
   }
@@ -114,10 +117,18 @@ export function applyResult(g, r, call) {
   const losBefore = g.los;
   const box = g.box[off], dbox = g.box[def];
   const T = (t) => g.teams[t].name;
-  let text = '', big = false, scored = null;
+  let text = '', big = false, scored = null, warning = false;
 
   // The clock: the play's own time; and between plays, the huddle, if the clock keeps running.
-  if (g.next !== 'pat') { g.clock -= r.time; box.top += r.time; }
+  if (g.next !== 'pat') {
+    const was = g.clock;
+    g.clock = Math.max(0, g.clock - r.time); box.top += r.time;
+    // The two-minute warning, when the play itself runs the clock under two minutes: it stops after the play.
+    const q = g.quarter;
+    if ((q === 2 || q === 4) && g.period === 'regulation' && !g.warned[q] && was > 120 && g.clock <= 120 && g.clock > 0) {
+      g.warned[q] = true; warning = true;
+    }
+  }
   if (g.next === 'scrimmage') box.plays++;
 
   // ——— the stats
@@ -253,6 +264,7 @@ export function applyResult(g, r, call) {
 
   g.log.push({ type: 'play', text, team: off, q: g.quarter, clock: g.clock });
   if (scored) g.runoff = 0;
+  if (warning) { g.runoff = 0; g.log.push({ type: 'warning', text: 'Two-minute warning' }); }
   // Overtime: the first score wins.
   // Overtime is sudden death: the first score wins (no try after a touchdown).
   if (g.period === 'overtime' && scored && g.score[0] !== g.score[1]) {
@@ -260,7 +272,7 @@ export function applyResult(g, r, call) {
     return { text, big, scored };
   }
   if (g.clock <= 0 && g.next !== 'pat') { g.clock = 0; endQuarter(g); }
-  return { text, big, scored };
+  return { text, big, scored, warning };
 }
 
 function spotNameFor(g, y, team) {

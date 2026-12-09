@@ -74,7 +74,7 @@ const handlers = {
   onPause: () => pause(),
   onResume: () => { ui.go(null); game.pause(false); },
   onTimeout: () => game.timeout(),
-  onQuit: () => { game.quit(); ui.go('title'); demo(); },
+  onQuit: () => { game.quit(); ui.go('title'); music.scene('menu'); demo(); },
   onStick: (x, y, on) => input.stick(x, y, on),
   onPress: (name) => input.press(name),
   onPage(page, args) {
@@ -119,6 +119,8 @@ const handlers = {
   },
   onReset() { save.reset(); },
   onFinalDone() { afterFinal(); },
+  // The controller's back button on a page with no Back of its own: the pause menu goes back to the game.
+  onBack() { if (ui.page === 'pause') handlers.onResume(); },
 };
 const ui = createUI(document.getElementById('ui'), { save, handlers, project });
 ctx.ui = ui;
@@ -127,6 +129,9 @@ const input = createInput({
   mute: () => handlers.onMute(),
   timeout: () => game?.timeout(),
   blocked: () => ui.modalOpen,
+  // Esc in a menu: the keys are in use there, so the page it goes back to opens highlighted.
+  menuKey: () => { if (ui.modalOpen) ui.menu.show(); },
+  connected: (family) => ui.toast(`Controller connected${family === 'playstation' ? ' (PlayStation)' : family === 'nintendo' ? ' (Nintendo)' : family === 'xbox' ? ' (Xbox)' : ''}. See How to Play for the buttons.`),
 });
 ctx.input = input;
 game = createGame(ctx);
@@ -161,7 +166,7 @@ function showcase(tab) {
   const was = shown;
   shown = tab;
   if (!tab) {
-    if (was) { game.pause(false); game.redress(); director.mode = 'menu'; }
+    if (was) { game.pause(false); game.redress(); ballView.show(true); director.mode = 'menu'; }
     return;
   }
   game.pause(true);
@@ -174,7 +179,8 @@ function showcaseTick(dt, time) {
   v.bot.group.position.set(0, 0, 0);
   v.bot.group.rotation.y = 0.35;
   v.bot.pose(shown === 'dance' ? { clip: 'dance', time, dance: lo.dance } : { clip: 'idle', time });
-  ballView.show(true);
+  // The ball turns beside him on its own tab only.
+  ballView.show(shown === 'ball');
   ballView.holder.position.set(0.95, 1.35, 0.7);
   ballView.holder.rotation.set(0.3, time * 0.8, 0.2);
   ui.markers([]);
@@ -184,6 +190,7 @@ function showcaseTick(dt, time) {
 let current = null;
 function play({ teams, user, mode, playoff = false }) {
   current = { teams, user, mode };
+  music.scene('game');
   ui.go(null);
   shown = null;
   game.start({ teams, user, mode, playoff });
@@ -220,6 +227,7 @@ function finishedGame() {
 function afterFinal() {
   const mode = current?.mode;
   current = null;
+  music.scene('menu');
   game.quit();
   ui.go(mode === 'season' ? 'season' : 'title');
   demo();
@@ -227,9 +235,25 @@ function afterFinal() {
 
 // ——— the frame
 let time = 0, started = false;
+/** A menu open: the controller and the arrow keys move its highlight, press it and go back; Start pauses and resumes. */
+function menus(dt) {
+  const { step, pressed } = input.menu(dt);
+  if (step) ui.menu.step(step[0], step[1]);
+  for (const b of pressed) {
+    if (b === 'south') ui.menu.press();
+    else if (b === 'east') ui.menu.back();
+    else if (b === 'start') pause();
+  }
+}
+
+let device = '';
 function tick(dt) {
   dt = Math.min(dt, 1 / 20);
   time += dt;
+  if (ui.modalOpen) menus(dt);
+  // The buttons on screen are named for what the player is using.
+  const now = `${input.device}:${input.family}`;
+  if (now !== device) { device = now; ui.setDevice(input.device, input.family); game.refreshHint(); }
   if (shown) showcaseTick(dt, time);
   else game.update(dt, time);
   director.update(dt);
