@@ -5,7 +5,7 @@
  * whistle (a pea whistle's trill), the quarterback's "set, hut!" in a robot's voice, plating on plating, the thump of
  * a kick, the slap of a catch.
  */
-import { NOTE } from 'madness-engine/audio';
+import { NOTE } from 'madness-classics/audio';
 
 export function createSfx(audio) {
   let murmur = null, chatter = null, hype = 0, base = 0.05;

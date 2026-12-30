@@ -12,7 +12,8 @@
     "sim": "node scripts/sim-games.mjs"
   },
   "dependencies": {
-    "madness-engine": "git+https://github.com/h1ddenpr0cess20/madness-engine.git#b610f27f920c12fe1fd30468ab29299753e42e07"
+    "madness-classics": "git+https://github.com/h1ddenpr0cess20/madness-classics.git#3b3d5f4447ffc7477e9caecde00f1b9b7d73dc7b",
+    "madness-engine": "git+https://github.com/h1ddenpr0cess20/madness-engine.git#bdd69b6f9a80d33b5f7dbbd8f5e6c7e48c2b0c8b"
   },
   "devDependencies": {
     "vite": "^7.1.0"
