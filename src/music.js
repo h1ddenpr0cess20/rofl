@@ -3,7 +3,7 @@
  * strings and a marching snare), and in the game itself no band at all, only the crowd and the stadium's stingers
  * (sfx.js).
  */
-import { createAudio } from 'madness-engine/audio';
+import { createAudio } from 'madness-classics/audio';
 import { createBroadcast } from './broadcast.js';
 
 export { TEMPO } from './broadcast.js';
